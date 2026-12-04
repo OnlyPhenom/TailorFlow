@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Secrets: database password lives here, never commit it
+.env
+
+# Build output and packaged submissions
+dist/
+build/
+*.zip
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
