@@ -891,29 +891,40 @@ JOIN  (VALUES
 ORDER  BY gt.garment_type_id;
 
 -- Customers and workers -----------------------------------------------
+-- Every name is invented, and every phone number is an obvious dummy
+-- (0300-00001xx for customers, 0300-00002xx for workers).
 INSERT INTO customer (name, phone, address, date_registered) VALUES
-    ('Bilal Ahmed',  '03214567890', 'House 12, Street 4, DHA Phase 5, Karachi',      CURRENT_DATE - 640),
-    ('Bilal Ahmad',  '03127654321', 'Flat 3B, Block 13-D, Gulshan-e-Iqbal, Karachi', CURRENT_DATE - 40),
-    ('Sana Mirza',   '03001122334', 'House 88, Block 2, PECHS, Karachi',            CURRENT_DATE - 330),
-    ('Usman Tariq',  '03339988776', 'House B-17, Block H, North Nazimabad, Karachi', CURRENT_DATE - 120),
-    ('Hira Qureshi', '03452233445', 'Flat 501, Block 4, Clifton, Karachi',          CURRENT_DATE - 75),
-    ('Kamran Shah',  '03015556677', 'House 9, Bahadurabad, Karachi',                CURRENT_DATE - 400),
-    ('Ayesha Khan',  '03218889900', 'House 230, Block 7, Gulistan-e-Jauhar, Karachi', CURRENT_DATE - 210),
-    ('Faisal Iqbal', '03134445566', 'Shop 14, Zaibunnisa Street, Saddar, Karachi',  CURRENT_DATE - 20);
+    ('Bilal Ahmed',   '03000000101', 'House 12, Street 4, DHA Phase 5, Karachi',       CURRENT_DATE - 640),
+    ('Bilal Ahmad',   '03000000102', 'Flat 3B, Block 13-D, Gulshan-e-Iqbal, Karachi',  CURRENT_DATE - 40),
+    ('Saad Mirza',    '03000000103', 'House 88, Block 2, PECHS, Karachi',             CURRENT_DATE - 330),
+    ('Usman Tariq',   '03000000104', 'House B-17, Block H, North Nazimabad, Karachi',  CURRENT_DATE - 120),
+    ('Haris Qureshi', '03000000105', 'Flat 501, Block 4, Clifton, Karachi',           CURRENT_DATE - 75),
+    ('Kamran Shah',   '03000000106', 'House 9, Bahadurabad, Karachi',                 CURRENT_DATE - 400),
+    ('Adeel Khan',    '03000000107', 'House 230, Block 7, Gulistan-e-Jauhar, Karachi', CURRENT_DATE - 210),
+    ('Faisal Iqbal',  '03000000108', 'Shop 14, Zaibunnisa Street, Saddar, Karachi',   CURRENT_DATE - 20);
+
+-- Bilal Ahmed's two sons share his phone and address, so they are sub
+-- accounts of his main account (decision D11). Each has his own
+-- measurements and orders.
+INSERT INTO customer (main_account_id, name, date_registered)
+SELECT customer_id, s.name, CURRENT_DATE - 25
+FROM   customer, (VALUES ('Zain Ahmed'), ('Owais Ahmed')) AS s(name)
+WHERE  phone = '03000000101';
 
 -- Nadeem starts as available so he can appear on an old order; he is
 -- marked unavailable at the end of the sample data.
 INSERT INTO worker (name, phone, role, available) VALUES
-    ('Rashid', '03015550101', 'stitcher',    TRUE),
-    ('Imran',  '03025550202', 'cutter',      TRUE),
-    ('Nadeem', '03035550303', 'embroiderer', TRUE),
-    ('Zubair', '03045550404', 'stitcher',    TRUE),
-    ('Akram',  '03055550505', 'finisher',    TRUE);
+    ('Rashid', '03000000201', 'stitcher',    TRUE),
+    ('Imran',  '03000000202', 'cutter',      TRUE),
+    ('Nadeem', '03000000203', 'embroiderer', TRUE),
+    ('Zubair', '03000000204', 'stitcher',    TRUE),
+    ('Akram',  '03000000205', 'finisher',    TRUE);
 
 -- Small helpers used only while loading sample data. They live in the
 -- session's temporary schema and disappear when the session ends.
-CREATE FUNCTION pg_temp.cust(p_phone TEXT) RETURNS INT LANGUAGE sql AS
-    $$ SELECT customer_id FROM customer WHERE phone = p_phone $$;
+-- cust() finds a main account by phone, or any customer by name.
+CREATE FUNCTION pg_temp.cust(p_key TEXT) RETURNS INT LANGUAGE sql AS
+    $$ SELECT customer_id FROM customer WHERE p_key IN (phone, name) $$;
 CREATE FUNCTION pg_temp.wkr(p_name TEXT) RETURNS INT LANGUAGE sql AS
     $$ SELECT worker_id FROM worker WHERE name = p_name $$;
 CREATE FUNCTION pg_temp.gtype(p_name TEXT) RETURNS INT LANGUAGE sql AS
@@ -937,10 +948,10 @@ CREATE FUNCTION pg_temp.order_of(p_fabric INT) RETURNS INT LANGUAGE sql AS
 -- n-th garment (1, 2, ...) of an order
 CREATE FUNCTION pg_temp.nth(p_order INT, p_n INT) RETURNS INT LANGUAGE sql AS
     $$ SELECT garment_id FROM garment WHERE pg_temp.order_of(fabric_id) = p_order ORDER BY garment_id OFFSET p_n - 1 LIMIT 1 $$;
--- measure('0321...', 'Kurta', date, 'Chest=42', 'Collar=39=cm')
-CREATE FUNCTION pg_temp.measure(p_phone TEXT, p_type TEXT, p_date DATE, VARIADIC p_pairs TEXT[]) RETURNS VOID LANGUAGE sql AS
+-- measure('03000000101' or 'Zain Ahmed', 'Kurta', date, 'Chest=42', 'Collar=39=cm')
+CREATE FUNCTION pg_temp.measure(p_customer TEXT, p_type TEXT, p_date DATE, VARIADIC p_pairs TEXT[]) RETURNS VOID LANGUAGE sql AS
     $$ INSERT INTO measurement (customer_id, garment_measurement_id, value, unit, date_recorded)
-       SELECT pg_temp.cust(p_phone),
+       SELECT pg_temp.cust(p_customer),
               gm.garment_measurement_id,
               split_part(p.pair, '=', 2)::NUMERIC,
               COALESCE(NULLIF(split_part(p.pair, '=', 3), ''), 'in'),
@@ -953,40 +964,46 @@ CREATE FUNCTION pg_temp.measure(p_phone TEXT, p_type TEXT, p_date DATE, VARIADIC
 -- Measurements --------------------------------------------------------
 DO $$
 BEGIN
-    PERFORM pg_temp.measure('03214567890', 'Shalwar Kameez', CURRENT_DATE - 30,
+    PERFORM pg_temp.measure('03000000101', 'Shalwar Kameez', CURRENT_DATE - 30,
                'Kameez length=40', 'Chest=41', 'Waist=36', 'Hip=40', 'Shoulder=18.5', 'Sleeve=24',
                'Collar=39=cm', 'Daman=22', 'Shalwar length=39', 'Pancha=7.5');
     -- Bilal's chest was measured again last week: the older value stays as history
-    PERFORM pg_temp.measure('03214567890', 'Shalwar Kameez', CURRENT_DATE - 6, 'Chest=42');
-    PERFORM pg_temp.measure('03214567890', 'Waistcoat', CURRENT_DATE - 30,
+    PERFORM pg_temp.measure('03000000101', 'Shalwar Kameez', CURRENT_DATE - 6, 'Chest=42');
+    PERFORM pg_temp.measure('03000000101', 'Waistcoat', CURRENT_DATE - 30,
                'Length=27', 'Chest=42', 'Waist=37', 'Shoulder=18');
-    PERFORM pg_temp.measure('03127654321', 'Shalwar Kameez', CURRENT_DATE - 1,
+    -- Bilal's sons (sub accounts): their own measurements, on his phone
+    PERFORM pg_temp.measure('Zain Ahmed', 'Shalwar Kameez', CURRENT_DATE - 25,
+               'Kameez length=39', 'Chest=37', 'Waist=31', 'Hip=37', 'Shoulder=17', 'Sleeve=23',
+               'Collar=15', 'Daman=21', 'Shalwar length=38', 'Pancha=7');
+    PERFORM pg_temp.measure('Owais Ahmed', 'Kurta', CURRENT_DATE - 25,
+               'Length=36', 'Chest=33', 'Shoulder=15', 'Sleeve=21', 'Collar=34=cm');
+    PERFORM pg_temp.measure('03000000102', 'Shalwar Kameez', CURRENT_DATE - 1,
                'Kameez length=41', 'Chest=40', 'Waist=34', 'Shoulder=18', 'Sleeve=23.5',
                'Collar=15.5', 'Shalwar length=40', 'Pancha=8');
-    PERFORM pg_temp.measure('03001122334', 'Shalwar Kameez', CURRENT_DATE - 10,
-               'Kameez length=44', 'Chest=36', 'Waist=30', 'Hip=38', 'Shoulder=15', 'Sleeve=21',
-               'Collar=36=cm', 'Daman=20', 'Shalwar length=38', 'Pancha=7');
-    PERFORM pg_temp.measure('03001122334', 'Kurta', CURRENT_DATE - 10,
-               'Length=42', 'Chest=36', 'Shoulder=15', 'Sleeve=21', 'Collar=36=cm');
-    PERFORM pg_temp.measure('03339988776', 'Trouser', CURRENT_DATE - 5,
+    PERFORM pg_temp.measure('03000000103', 'Shalwar Kameez', CURRENT_DATE - 10,
+               'Kameez length=42', 'Chest=39', 'Waist=33', 'Hip=39', 'Shoulder=17.5', 'Sleeve=23.5',
+               'Collar=38=cm', 'Daman=21', 'Shalwar length=39', 'Pancha=7.5');
+    PERFORM pg_temp.measure('03000000103', 'Kurta', CURRENT_DATE - 10,
+               'Length=41', 'Chest=39', 'Shoulder=17.5', 'Sleeve=23.5', 'Collar=38=cm');
+    PERFORM pg_temp.measure('03000000104', 'Trouser', CURRENT_DATE - 5,
                'Length=40', 'Waist=34', 'Hip=40', 'Thigh=24', 'Bottom=15');
-    PERFORM pg_temp.measure('03452233445', 'Shalwar Kameez', CURRENT_DATE - 2,
-               'Kameez length=42', 'Chest=34', 'Waist=28', 'Hip=37', 'Shoulder=14.5', 'Sleeve=21',
-               'Shalwar length=37', 'Pancha=6.5');
-    PERFORM pg_temp.measure('03452233445', 'Kurta', CURRENT_DATE - 2,
-               'Length=40', 'Chest=34', 'Shoulder=14.5', 'Sleeve=21', 'Collar=35=cm');
-    PERFORM pg_temp.measure('03452233445', 'Trouser', CURRENT_DATE - 2,
-               'Length=38', 'Waist=28', 'Hip=37', 'Thigh=21', 'Bottom=13');
-    PERFORM pg_temp.measure('03015556677', 'Sherwani', CURRENT_DATE - 60,
+    PERFORM pg_temp.measure('03000000105', 'Shalwar Kameez', CURRENT_DATE - 2,
+               'Kameez length=43', 'Chest=40', 'Waist=35', 'Hip=40', 'Shoulder=18', 'Sleeve=24',
+               'Shalwar length=40', 'Pancha=8');
+    PERFORM pg_temp.measure('03000000105', 'Kurta', CURRENT_DATE - 2,
+               'Length=42', 'Chest=40', 'Shoulder=18', 'Sleeve=24', 'Collar=39=cm');
+    PERFORM pg_temp.measure('03000000105', 'Trouser', CURRENT_DATE - 2,
+               'Length=40', 'Waist=35', 'Hip=40', 'Thigh=24', 'Bottom=15');
+    PERFORM pg_temp.measure('03000000106', 'Sherwani', CURRENT_DATE - 60,
                'Length=44', 'Chest=44', 'Waist=39', 'Shoulder=19', 'Sleeve=25', 'Collar=41=cm');
-    PERFORM pg_temp.measure('03218889900', 'Shalwar Kameez', CURRENT_DATE - 12,
-               'Kameez length=43', 'Chest=35', 'Waist=29', 'Hip=38', 'Shoulder=14.5', 'Sleeve=20.5',
-               'Shalwar length=38', 'Pancha=7');
-    PERFORM pg_temp.measure('03218889900', 'Kurta', CURRENT_DATE - 12,
-               'Length=41', 'Chest=35', 'Shoulder=14.5', 'Sleeve=20.5', 'Collar=35=cm');
-    PERFORM pg_temp.measure('03218889900', 'Trouser', CURRENT_DATE - 12,
-               'Length=38', 'Waist=29', 'Hip=38', 'Thigh=22', 'Bottom=13');
-    PERFORM pg_temp.measure('03134445566', 'Kurta', CURRENT_DATE - 4,
+    PERFORM pg_temp.measure('03000000107', 'Shalwar Kameez', CURRENT_DATE - 12,
+               'Kameez length=42', 'Chest=38', 'Waist=32', 'Hip=38', 'Shoulder=17', 'Sleeve=23',
+               'Shalwar length=39', 'Pancha=7.5');
+    PERFORM pg_temp.measure('03000000107', 'Kurta', CURRENT_DATE - 12,
+               'Length=41', 'Chest=38', 'Shoulder=17', 'Sleeve=23', 'Collar=37=cm');
+    PERFORM pg_temp.measure('03000000107', 'Trouser', CURRENT_DATE - 12,
+               'Length=39', 'Waist=32', 'Hip=38', 'Thigh=23', 'Bottom=14');
+    PERFORM pg_temp.measure('03000000108', 'Kurta', CURRENT_DATE - 4,
                'Length=42', 'Chest=40', 'Shoulder=18', 'Sleeve=24', 'Collar=40=cm');
 END;
 $$;
@@ -997,12 +1014,12 @@ $$;
 DO $$
 DECLARE
     d       DATE := CURRENT_DATE;
-    o_bilal_old  INT;  o_sana    INT;  o_bilal_now INT;  o_usman  INT;
-    o_hira       INT;  o_kamran  INT;  o_kamran_alt INT; o_ayesha INT;
-    o_faisal     INT;  o_bilal2  INT;
+    o_bilal_old  INT;  o_saad    INT;  o_bilal_now INT;  o_usman  INT;
+    o_haris      INT;  o_kamran  INT;  o_kamran_alt INT; o_adeel INT;
+    o_faisal     INT;  o_bilal2  INT;  o_zain     INT;
 BEGIN
     -- 1. Bilal Ahmed, a month ago: delivered and paid
-    CALL sp_create_order(pg_temp.cust('03214567890'), 'new', NULL, d - 30, d - 16, 9000, 'advance',
+    CALL sp_create_order(pg_temp.cust('03000000101'), 'new', NULL, d - 30, d - 16, 9000, 'advance',
          jsonb_build_array(pg_temp.fab('Wash & wear', 'White'), pg_temp.fab('Raw silk', 'Navy')),
          jsonb_build_array(
              pg_temp.gar('Shalwar Kameez', 0, NULL, 'Collar:Band', 'Cuff:Square', 'Pockets:Side', 'Daman:Round'),
@@ -1012,19 +1029,19 @@ BEGIN
     UPDATE garment SET status = 'completed'             WHERE pg_temp.order_of(fabric_id) = o_bilal_old;
     UPDATE orders  SET payment_status = 'paid', status = 'delivered' WHERE order_id = o_bilal_old;
 
-    -- 2. Sana Mirza: all garments done, paid, due today -> ready for pickup
-    CALL sp_create_order(pg_temp.cust('03001122334'), 'new', NULL, d - 10, d, 15500, 'advance',
+    -- 2. Saad Mirza: all garments done, paid, due today -> ready for pickup
+    CALL sp_create_order(pg_temp.cust('03000000103'), 'new', NULL, d - 10, d, 15500, 'advance',
          jsonb_build_array(pg_temp.fab('Lawn', 'Sky blue'), pg_temp.fab('Cotton', 'Off-white')),
          jsonb_build_array(
-             pg_temp.gar('Shalwar Kameez', 0, 'Lace on daman', 'Collar:Shirt', 'Cuff:Round', 'Daman:Straight'),
+             pg_temp.gar('Shalwar Kameez', 0, 'Contrast piping on daman', 'Collar:Shirt', 'Cuff:Round', 'Daman:Straight'),
              pg_temp.gar('Shalwar Kameez', 1, NULL,            'Collar:Band', 'Cuff:Plain', 'Daman:Round'),
              pg_temp.gar('Kurta',          0, NULL,            'Collar:Round neck', 'Placket:Hidden', 'Daman:Round')),
-         o_sana);
-    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'completed' WHERE pg_temp.order_of(fabric_id) = o_sana;
-    UPDATE orders  SET payment_status = 'paid' WHERE order_id = o_sana;
+         o_saad);
+    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'completed' WHERE pg_temp.order_of(fabric_id) = o_saad;
+    UPDATE orders  SET payment_status = 'paid' WHERE order_id = o_saad;
 
     -- 3. Bilal Ahmed, this week: kameez being stitched, waistcoat not started
-    CALL sp_create_order(pg_temp.cust('03214567890'), 'new', NULL, d - 6, d + 8, 9500, 'advance',
+    CALL sp_create_order(pg_temp.cust('03000000101'), 'new', NULL, d - 6, d + 8, 9500, 'advance',
          jsonb_build_array(pg_temp.fab('Wash & wear', 'White'), pg_temp.fab('Raw silk', 'Navy')),
          jsonb_build_array(
              pg_temp.gar('Shalwar Kameez', 0, 'Slightly loose fit at chest, double stitching on side seams',
@@ -1035,24 +1052,24 @@ BEGIN
     WHERE  garment_id = pg_temp.nth(o_bilal_now, 1);
 
     -- 4. Usman Tariq: trouser being cut, unpaid
-    CALL sp_create_order(pg_temp.cust('03339988776'), 'new', NULL, d - 5, d + 2, 3500, 'unpaid',
+    CALL sp_create_order(pg_temp.cust('03000000104'), 'new', NULL, d - 5, d + 2, 3500, 'unpaid',
          jsonb_build_array(pg_temp.fab('Wool blend', 'Charcoal')),
          jsonb_build_array(pg_temp.gar('Trouser', 0, NULL, 'Fit:Slim', 'Pleats:None', 'Pockets:Slant')),
          o_usman);
     UPDATE garment SET worker_id = pg_temp.wkr('Imran'), status = 'cutting' WHERE pg_temp.order_of(fabric_id) = o_usman;
 
-    -- 5. Hira Qureshi: four garments, nothing started yet -> booked
-    CALL sp_create_order(pg_temp.cust('03452233445'), 'new', NULL, d - 2, d + 4, 18000, 'advance',
-         jsonb_build_array(pg_temp.fab('Chiffon', 'Peach'), pg_temp.fab('Cotton', 'Mint green')),
+    -- 5. Haris Qureshi: four garments, nothing started yet -> booked
+    CALL sp_create_order(pg_temp.cust('03000000105'), 'new', NULL, d - 2, d + 4, 18000, 'advance',
+         jsonb_build_array(pg_temp.fab('Cotton', 'Beige'), pg_temp.fab('Linen', 'Olive')),
          jsonb_build_array(
-             pg_temp.gar('Shalwar Kameez', 0, 'Embroidery on neckline', 'Collar:None', 'Cuff:Round', 'Daman:Round'),
+             pg_temp.gar('Shalwar Kameez', 0, 'Thread embroidery on collar', 'Collar:None', 'Cuff:Round', 'Daman:Round'),
              pg_temp.gar('Shalwar Kameez', 1, NULL, 'Collar:Band', 'Cuff:Plain', 'Daman:Straight'),
              pg_temp.gar('Kurta',          0, NULL, 'Collar:Band', 'Placket:Buttoned', 'Daman:Straight'),
              pg_temp.gar('Trouser',        1, NULL, 'Fit:Straight', 'Pleats:None', 'Pockets:Side')),
-         o_hira);
+         o_haris);
 
     -- 6. Kamran Shah: wedding sherwani two months ago (delivered) ...
-    CALL sp_create_order(pg_temp.cust('03015556677'), 'new', NULL, d - 60, d - 45, 28000, 'advance',
+    CALL sp_create_order(pg_temp.cust('03000000106'), 'new', NULL, d - 60, d - 45, 28000, 'advance',
          jsonb_build_array(pg_temp.fab('Jamawar', 'Ivory')),
          jsonb_build_array(pg_temp.gar('Sherwani', 0, NULL, 'Collar:Prince', 'Embroidery:Collar only', 'Buttons:Metal')),
          o_kamran);
@@ -1061,41 +1078,50 @@ BEGIN
     UPDATE orders  SET payment_status = 'paid', status = 'delivered' WHERE order_id = o_kamran;
 
     -- ... and now an alteration of it (business rule: alterations are new orders)
-    CALL sp_create_order(pg_temp.cust('03015556677'), 'alteration', o_kamran, d - 3, d + 1, 800, 'unpaid',
+    CALL sp_create_order(pg_temp.cust('03000000106'), 'alteration', o_kamran, d - 3, d + 1, 800, 'unpaid',
          jsonb_build_array(pg_temp.fab('Customer''s garment', 'Ivory')),
          jsonb_build_array(jsonb_build_object('garment_type_id', pg_temp.gtype('Sherwani'), 'fabric_index', 0,
                                               'notes', 'Take in waist by 1 inch, shorten sleeves by half an inch')),
          o_kamran_alt);
     UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'stitching' WHERE pg_temp.order_of(fabric_id) = o_kamran_alt;
 
-    -- 7. Ayesha Khan: five garments at different stages, fully paid
-    CALL sp_create_order(pg_temp.cust('03218889900'), 'new', NULL, d - 12, d + 5, 24000, 'paid',
-         jsonb_build_array(pg_temp.fab('Lawn', 'Maroon'), pg_temp.fab('Lawn', 'Mustard'), pg_temp.fab('Cotton', 'Black')),
+    -- 7. Adeel Khan: five garments at different stages, fully paid
+    CALL sp_create_order(pg_temp.cust('03000000107'), 'new', NULL, d - 12, d + 5, 24000, 'paid',
+         jsonb_build_array(pg_temp.fab('Lawn', 'Light blue'), pg_temp.fab('Wash & wear', 'Cream'), pg_temp.fab('Cotton', 'Black')),
          jsonb_build_array(
              pg_temp.gar('Shalwar Kameez', 0, NULL, 'Collar:Shirt', 'Cuff:Round', 'Daman:Round'),
              pg_temp.gar('Shalwar Kameez', 1, NULL, 'Collar:Band', 'Cuff:Round', 'Daman:Round'),
              pg_temp.gar('Kurta',          0, NULL, 'Collar:Band', 'Placket:Hidden', 'Daman:Round'),
              pg_temp.gar('Kurta',          1, NULL, 'Collar:Round neck', 'Placket:Hidden', 'Daman:Straight'),
              pg_temp.gar('Trouser',        2, NULL, 'Fit:Straight', 'Pleats:None', 'Pockets:Side')),
-         o_ayesha);
-    UPDATE garment SET worker_id = pg_temp.wkr('Rashid'), status = 'completed' WHERE garment_id = pg_temp.nth(o_ayesha, 1);
-    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'completed' WHERE garment_id = pg_temp.nth(o_ayesha, 2);
-    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'stitching' WHERE garment_id = pg_temp.nth(o_ayesha, 3);
+         o_adeel);
+    UPDATE garment SET worker_id = pg_temp.wkr('Rashid'), status = 'completed' WHERE garment_id = pg_temp.nth(o_adeel, 1);
+    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'completed' WHERE garment_id = pg_temp.nth(o_adeel, 2);
+    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'stitching' WHERE garment_id = pg_temp.nth(o_adeel, 3);
     UPDATE garment SET worker_id = pg_temp.wkr('Imran'),  status = 'cutting'
-    WHERE  garment_id IN (pg_temp.nth(o_ayesha, 4), pg_temp.nth(o_ayesha, 5));
+    WHERE  garment_id IN (pg_temp.nth(o_adeel, 4), pg_temp.nth(o_adeel, 5));
 
     -- 8. Faisal Iqbal: booked, then cancelled before any cutting
-    CALL sp_create_order(pg_temp.cust('03134445566'), 'new', NULL, d - 4, d + 12, 4000, 'advance',
+    CALL sp_create_order(pg_temp.cust('03000000108'), 'new', NULL, d - 4, d + 12, 4000, 'advance',
          jsonb_build_array(pg_temp.fab('Khaddar', 'Brown')),
          jsonb_build_array(pg_temp.gar('Kurta', 0, NULL, 'Collar:Band', 'Placket:Buttoned', 'Daman:Straight')),
          o_faisal);
     UPDATE orders SET status = 'cancelled' WHERE order_id = o_faisal;
 
     -- 9. Bilal Ahmad (a different Bilal): booked yesterday
-    CALL sp_create_order(pg_temp.cust('03127654321'), 'new', NULL, d - 1, d + 14, 6500, 'unpaid',
+    CALL sp_create_order(pg_temp.cust('03000000102'), 'new', NULL, d - 1, d + 14, 6500, 'unpaid',
          jsonb_build_array(pg_temp.fab('Wash & wear', 'Grey')),
          jsonb_build_array(pg_temp.gar('Shalwar Kameez', 0, NULL, 'Collar:Shirt', 'Cuff:Square', 'Pockets:Front', 'Daman:Straight')),
          o_bilal2);
+
+    -- 10. Zain Ahmed, Bilal Ahmed's son (a sub account): his own order, being
+    --     stitched but past its delivery date -> overdue
+    CALL sp_create_order(pg_temp.cust('Zain Ahmed'), 'new', NULL, d - 12, d - 1, 5500, 'advance',
+         jsonb_build_array(pg_temp.fab('Cotton', 'Sky blue')),
+         jsonb_build_array(pg_temp.gar('Shalwar Kameez', 0, 'School function, needs it urgently',
+                                       'Collar:Band', 'Cuff:Plain', 'Pockets:Side', 'Daman:Round')),
+         o_zain);
+    UPDATE garment SET worker_id = pg_temp.wkr('Akram'), status = 'stitching' WHERE pg_temp.order_of(fabric_id) = o_zain;
 END;
 $$;
 
