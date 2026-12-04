@@ -69,6 +69,24 @@ BEGIN
 END;
 $$;
 
+-- Makes a change, reads one value with p_query, then undoes the change.
+-- Used to see how a view reacts to data the sample doesn't have.
+CREATE FUNCTION pg_temp.value_after(p_change TEXT, p_query TEXT) RETURNS TEXT LANGUAGE plpgsql AS $$
+DECLARE
+    v_result TEXT;
+BEGIN
+    BEGIN
+        EXECUTE p_change;
+        EXECUTE p_query INTO v_result;
+        RAISE EXCEPTION USING ERRCODE = 'U0001', MESSAGE = 'undo';
+    EXCEPTION
+        WHEN SQLSTATE 'U0001' THEN NULL;
+        WHEN OTHERS THEN RETURN 'error: ' || SQLERRM;
+    END;
+    RETURN v_result;
+END;
+$$;
+
 -- Compares a value the database worked out with what it should be.
 CREATE FUNCTION pg_temp.must_equal(p_actual TEXT, p_expected TEXT) RETURNS TEXT LANGUAGE sql AS $$
     SELECT CASE WHEN p_actual IS NOT DISTINCT FROM p_expected
@@ -231,7 +249,49 @@ SELECT rule, result FROM (VALUES
 (51, 'A garment of a delivered order can''t be changed',
      pg_temp.must_fail($q$ UPDATE garment SET notes = 'Changed after delivery' WHERE garment_id = 1 $q$)),
 (52, 'A garment of a cancelled order can''t be removed',
-     pg_temp.must_fail_with($q$ DELETE FROM garment WHERE garment_id = 20 $q$, 'is cancelled'))
+     pg_temp.must_fail_with($q$ DELETE FROM garment WHERE garment_id = 20 $q$, 'is cancelled')),
+
+-- Views (US-1.4) -------------------------------------------------------
+(53, 'Upcoming deliveries include an overdue order, with negative days left',
+     pg_temp.must_equal(pg_temp.value_after(
+         $q$ UPDATE orders SET order_date = CURRENT_DATE - 10, delivery_date = CURRENT_DATE - 2 WHERE order_id = 5 $q$,
+         $q$ SELECT days_left::TEXT FROM vw_upcoming_orders WHERE order_id = 5 $q$), '-2')),
+(54, 'Upcoming deliveries include an order due in exactly 7 days',
+     pg_temp.must_equal(pg_temp.value_after(
+         $q$ UPDATE orders SET delivery_date = CURRENT_DATE + 7 WHERE order_id = 3 $q$,
+         $q$ SELECT count(*)::TEXT FROM vw_upcoming_orders WHERE order_id = 3 $q$), '1')),
+(55, 'Upcoming deliveries leave out an order due in 8 days',
+     pg_temp.must_equal(pg_temp.value_after(
+         $q$ UPDATE orders SET delivery_date = CURRENT_DATE + 8 WHERE order_id = 3 $q$,
+         $q$ SELECT count(*)::TEXT FROM vw_upcoming_orders WHERE order_id = 3 $q$), '0')),
+(56, 'A family member''s upcoming order shows the main account''s phone',
+     pg_temp.must_equal(pg_temp.value_after(
+         $q$ DO $d$
+             DECLARE v_member INT; v_order INT;
+             BEGIN
+                 INSERT INTO customer (main_account_id, name) VALUES (1, 'Hamza Ahmed')
+                 RETURNING customer_id INTO v_member;
+                 CALL sp_create_order(v_member, 'new', NULL, CURRENT_DATE, CURRENT_DATE + 3, 1500, 'unpaid',
+                      '[{"fabric_type":"Lawn","color":"White"}]', '[{"garment_type_id":1,"fabric_index":0}]', v_order);
+             END $d$ $q$,
+         $q$ SELECT phone FROM vw_upcoming_orders WHERE customer_name = 'Hamza Ahmed' $q$), '03214567890')),
+(57, 'A measurement recorded again today replaces the older value in the latest view',
+     pg_temp.must_equal(pg_temp.value_after(
+         $q$ CALL sp_record_measurements(1, '[{"garment_measurement_id":2,"value":43}]', NULL) $q$,
+         $q$ SELECT value::INT::TEXT FROM vw_latest_measurements
+             WHERE customer_id = 1 AND garment_measurement_id = 2 $q$), '43')),
+(58, 'The latest-measurements view has one row per customer and measurement',
+     pg_temp.must_equal((SELECT count(*)::TEXT FROM vw_latest_measurements),
+                        (SELECT count(DISTINCT (customer_id, garment_measurement_id))::TEXT FROM measurement))),
+(59, 'Garment details list every garment, with or without a worker',
+     pg_temp.must_equal((SELECT count(*)::TEXT FROM vw_garment_details),
+                        (SELECT count(*)::TEXT FROM garment))),
+(60, 'Garment details show the order, type, fabric, worker and options (garment 1)',
+     pg_temp.must_equal((SELECT concat_ws(' | ', order_id, type_name, fabric_type, color, worker_name, options)
+                         FROM vw_garment_details WHERE garment_id = 1),
+                        '1 | Shalwar Kameez | Wash & wear | White | Rashid | Collar: Band, Cuff: Square, Daman: Round, Pockets: Side')),
+(61, 'A garment with no options shows blank options, not NULL (garment 14)',
+     pg_temp.must_equal((SELECT options FROM vw_garment_details WHERE garment_id = 14), ''))
 
 ) AS checks(n, rule, result)
 ORDER BY n;
