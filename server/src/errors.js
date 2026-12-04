@@ -18,6 +18,9 @@ const CONSTRAINT_MESSAGES = {
   chk_worker_phone: 'Phone must be 11 digits starting with 03.',
   chk_customer_name: 'Name is required.',
   chk_customer_addr: 'Address is required.',
+  chk_customer_account:
+    "A customer needs a phone and an address. A family member added to a main account has neither; they use the main account's.",
+  chk_customer_not_own_main: "A customer can't be their own main account.",
   chk_worker_role: 'Role must be cutter, stitcher, embroiderer or finisher.',
   chk_orders_dates: 'The delivery date must be on or after the order date.',
   chk_orders_price: "The price can't be negative.",

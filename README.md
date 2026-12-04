@@ -118,7 +118,7 @@ To run the same database checks on your own computer, open **Git Bash** in the p
 PSQL="/c/Program Files/PostgreSQL/18/bin/psql.exe" PGHOST=localhost PGUSER=postgres PGPASSWORD=your-password PGDATABASE=tailorflow bash scripts/check-database.sh
 ```
 
-The last line should say `30 of 30 checks passed`.
+The last line should say `37 of 37 checks passed`.
 
 ## How we work
 
@@ -174,6 +174,9 @@ The database differs from the ERD and schema in the report in a few places. Upda
 
 - **`order` is renamed `orders`.** `ORDER` is a reserved word in SQL, so with the old name every query would need `"order"` in quotes.
 - **`fabric` has an `order_id` column.** The business rule "a fabric can belong to at most one order" needs this link, but it was missing from the attribute list.
+- **`garment` has no `order_id` column.** A garment belongs to the order of its fabric (Order 1–N Fabric 1–N Garment). Storing `order_id` on the garment as well would make it depend on `fabric_id`, which breaks 3NF.
+- **Customers can be main accounts or sub accounts.** A family that shares one phone number has one main account, which holds the phone and address, and each family member is a sub account linked to it through `main_account_id`. Each person has their own measurements and orders. The phone is unique among main accounts; `customer_id` is the primary key.
+- **Garment type names are unique regardless of capitals**, so "Kurta" and "kurta" can't both exist.
 - **Phone numbers are stored as 11 digits without a dash** (for example `03214567890`), so the same number can't be registered twice in two formats. The app shows them as `0321-4567890`.
 - **Status values are fixed lists:**
   - Order: `booked → cutting → stitching → ready → delivered`, or `cancelled`

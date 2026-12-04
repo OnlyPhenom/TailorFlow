@@ -16,6 +16,8 @@
 --    order 4  Usman Tariq, cutting          order 10 Bilal Ahmad, booked (1 garment)
 --    garment 6 = order 3, being stitched    garment 9 = order 5, not started, Collar: None
 --    garment 21 = only garment of order 10  fabric 1 = belongs to order 1
+--    customer 1 = Bilal Ahmed, a main account (a family member is added
+--                 to it below, for the account checks)
 -- =====================================================================
 
 BEGIN;
@@ -39,6 +41,9 @@ CREATE FUNCTION pg_temp.must_equal(p_actual TEXT, p_expected TEXT) RETURNS TEXT 
                 THEN 'PASS  got ' || p_expected
                 ELSE 'FAIL  expected ' || p_expected || ' but got ' || COALESCE(p_actual, 'NULL') END;
 $$;
+
+-- A family member (sub account) of customer 1, used by checks 33 and 34
+INSERT INTO customer (main_account_id, name) VALUES (1, 'Rule check family member');
 
 SELECT rule, result FROM (VALUES
 
@@ -91,7 +96,7 @@ SELECT rule, result FROM (VALUES
 (16, 'An order must keep at least one garment',
      pg_temp.must_fail($q$ DELETE FROM garment WHERE garment_id = 21 $q$)),
 (17, 'Garments of a cancelled order can''t be added or changed',
-     pg_temp.must_fail($q$ INSERT INTO garment (order_id, garment_type_id, fabric_id) VALUES (9, 2, 15) $q$)),
+     pg_temp.must_fail($q$ INSERT INTO garment (fabric_id, garment_type_id) VALUES (15, 2) $q$)),
 (18, 'An unavailable worker can''t be given new work',
      pg_temp.must_fail($q$ UPDATE garment SET worker_id = (SELECT worker_id FROM worker WHERE name = 'Nadeem')
                            WHERE garment_id = 9 $q$)),
@@ -129,7 +134,32 @@ SELECT rule, result FROM (VALUES
      pg_temp.must_equal((SELECT value::INT::TEXT FROM vw_latest_measurements
                          WHERE customer_id = 1 AND type_name = 'Shalwar Kameez' AND measurement_name = 'Chest'), '42')),
 (30, 'Upcoming deliveries lists the 5 open orders due within a week',
-     pg_temp.must_equal((SELECT string_agg(order_id::TEXT, ',' ORDER BY order_id) FROM vw_upcoming_orders), '2,4,5,7,8'))
+     pg_temp.must_equal((SELECT string_agg(order_id::TEXT, ',' ORDER BY order_id) FROM vw_upcoming_orders), '2,4,5,7,8')),
+
+-- Tables, keys and constraints (US-1.1) --------------------------------
+(31, 'A family member has no phone of their own (uses the main account''s)',
+     pg_temp.must_fail($q$ INSERT INTO customer (main_account_id, name, phone)
+                           VALUES (1, 'Hamza Ahmed', '03009998887') $q$)),
+(32, 'A main account needs a phone and an address',
+     pg_temp.must_fail($q$ INSERT INTO customer (name, address) VALUES ('Ali Raza', 'Block 6, PECHS') $q$)),
+(33, 'A family member can''t have family members of their own',
+     pg_temp.must_fail($q$ INSERT INTO customer (main_account_id, name)
+                           SELECT customer_id, 'Ali Ahmed' FROM customer
+                           WHERE  name = 'Rule check family member' $q$)),
+(34, 'A customer with family members can''t become a family member',
+     pg_temp.must_fail($q$ UPDATE customer SET main_account_id = 2, phone = NULL, address = NULL
+                           WHERE customer_id = 1 $q$)),
+(35, 'Garment type names are unique regardless of capitals and spaces',
+     pg_temp.must_fail($q$ INSERT INTO garment_type (type_name) VALUES (' kurta ') $q$)),
+(36, 'A garment reaches its order through its fabric (garment has no order_id)',
+     pg_temp.must_equal((SELECT count(*)::TEXT FROM information_schema.columns
+                         WHERE table_schema = 'public' AND table_name = 'garment'
+                           AND column_name = 'order_id'), '0')),
+(37, 'Every primary key, foreign key, UNIQUE and CHECK constraint has a chosen name',
+     pg_temp.must_equal((SELECT COALESCE(string_agg(conname, ', '), 'none') FROM pg_constraint
+                         WHERE connamespace = 'public'::regnamespace
+                           AND contype IN ('p', 'f', 'u', 'c')
+                           AND conname ~ '(_pkey|_fkey|_key|_check|_excl)$'), 'none'))
 
 ) AS checks(n, rule, result)
 ORDER BY n;
