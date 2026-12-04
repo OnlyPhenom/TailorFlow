@@ -147,7 +147,7 @@ All nine were approved on 2026-12-04. The chosen option is in the middle column.
 As a team member, I want a `develop` branch, a PR template and branch rules so that every change is reviewed and traced to a card.
 *Brief: submission 3 (code).*
 - [ ] `develop` exists, created from `main`
-- [ ] Neither `main` nor `develop` accepts direct pushes, and a PR can merge only when CI passes. No approval is required while Ahmad reviews alone.
+- [ ] Neither `main` nor `develop` accepts direct pushes, force-pushes or deletion; changes arrive only through a PR. No approval is required while Ahmad reviews alone. The "CI must pass" rule is added in US-0.2, because GitHub can only require a check that already exists.
 - [ ] The PR template asks for: story ID, what was built, how to test it, screenshots, card link, and a desktop/phone check
 - [ ] The README has a "How we work" section: branches, commit format and the card flow
 
@@ -158,6 +158,7 @@ As a team member, I want tests to run on every PR so that broken code can't be m
 - [ ] It starts PostgreSQL, runs `tailorflow.sql`, then `rule_checks.sql`, and fails if any check fails
 - [ ] It runs the API tests, and the web app tests once they exist
 - [ ] The result shows on the PR
+- [ ] The CI check is required in the branch protection of `main` and `develop`, so a PR can merge only when CI passes (moved here from US-0.1)
 
 **US-0.3: API connected to PostgreSQL**
 As the team, we want an Express API that connects to PostgreSQL through a connection pool so that the browser never talks to the database directly.
