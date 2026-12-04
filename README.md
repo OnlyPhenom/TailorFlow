@@ -24,8 +24,11 @@ database/
   rule_checks.sql    Tries to break each business rule; every row should say PASS
 docs/
   product-backlog.md User stories, acceptance criteria, Definition of Done and design decisions
+scripts/
+  check-database.sh  Builds the database and fails if any rule check fails (used by CI)
 .github/
   pull_request_template.md  The checklist every pull request fills in
+  workflows/ci.yml   Automated checks that run on every pull request
 server/              Express API (not added yet)
 client/              React web app (not added yet)
 ```
@@ -55,6 +58,18 @@ PostgreSQL's `psql` is in `C:\Program Files\PostgreSQL\18\bin` on Windows; chang
    ```
 
 Running step 2 again resets the database to the sample data. The sample dates are relative to today, so the "upcoming deliveries" list always has entries.
+
+## Automated checks (CI)
+
+GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and on every push to `develop` and `main`. It starts a fresh PostgreSQL 18, builds the database from `tailorflow.sql`, and runs every business-rule check in `rule_checks.sql`. The run fails if any check fails. Once the API and web app exist, it runs their tests too. A pull request can only be merged when this check passes.
+
+To run the same database checks on your own computer, open **Git Bash** in the project folder and run the command below. It rebuilds the `tailorflow` database from scratch, so it erases anything you entered there. Replace `your-password` with your PostgreSQL password; it is only used for this command and isn't saved anywhere.
+
+```bash
+PSQL="/c/Program Files/PostgreSQL/18/bin/psql.exe" PGHOST=localhost PGUSER=postgres PGPASSWORD=your-password PGDATABASE=tailorflow bash scripts/check-database.sh
+```
+
+The last line should say `30 of 30 checks passed`.
 
 ## How we work
 
