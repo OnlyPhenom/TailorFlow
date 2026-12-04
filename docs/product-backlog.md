@@ -45,8 +45,8 @@ Every line of the brief has at least one card.
 
 | List | What goes here |
 | --- | --- |
-| **Product Backlog** | Every story not yet planned into a sprint |
-| **Sprint Backlog** | Stories picked for the current sprint |
+| **Product Backlog** | Every story not picked yet |
+| **Up Next** | Stories picked to do next, in the order of section 6 |
 | **In Progress** | Work has started and the branch exists. **Max 2 cards per person.** |
 | **In Review** | PR is open, CI is running or being reviewed |
 | **Done** | PR merged and every Definition of Done item ticked |
@@ -89,8 +89,8 @@ A card moves the same day its state changes.
 
 ### Flow of one card
 
-1. Product Backlog → Sprint Backlog at sprint planning.
-2. Sprint Backlog → In Progress: create `feature/US-x.y-name` from the latest `develop`.
+1. Product Backlog → Up Next when we pick the card.
+2. Up Next → In Progress: create `feature/US-x.y-name` from the latest `develop`.
 3. Commit in small steps: `type(area): what changed (US-x.y)`.
 4. Open a PR into `develop`, titled `US-x.y: <story title>`, with the card link. Move the card to In Review.
 5. CI passes and the PR is reviewed → merge. Add the PR link to the card, tick the DoD, move it to Done.
@@ -114,7 +114,7 @@ From the working rules, with two changes and two additions (decisions D7 and D8)
 
 ## 5. Decisions
 
-All thirteen were approved on 2026-12-04. The chosen option is in the middle column.
+All fourteen were approved on 2026-12-04. The chosen option is in the middle column.
 
 | # | Decision | Chosen, and why | Alternative not chosen |
 | --- | --- | --- | --- |
@@ -130,11 +130,14 @@ All thirteen were approved on 2026-12-04. The chosen option is in the middle col
 | D10 | Which clothes the app is for | **Gents tailoring only.** The sample garment types and customers are gents, and one design option per category fits gents wear. Ladies garments are under "Won't do". | Gents and ladies. |
 | D11 | A family that shares one phone number | **Main account + sub accounts.** A customer is either a *main account*, which holds the phone (unique) and the address, or a *sub account*: a family member linked to one main account, using its phone and address. One level only: a sub account has no sub accounts of its own. Each person has their own measurements and **their own orders (one order per person)**. Customer refers to itself (`main_account_id`), so there is no new entity. `customer_id` stays the primary key; the phone is only how the tailor finds the family. Worker phones stay unique. | Customer unique by phone and name (no family grouping, address typed for each person); one order for the whole family (every order rule would also have to check family membership); one phone per person (families can't be recorded). |
 | D12 | `garment` stored both `order_id` and `fabric_id`, but the fabric already fixes the order (`fabric_id → order_id`), so the table wasn't in 3NF | **Drop `garment.order_id`.** A garment reaches its order through its fabric: Order 1–N Fabric 1–N Garment. | Keep the column as deliberate redundancy and defend it in the report. |
-| D13 | US-1.3 asked for the API to call the procedures with `CALL`, but those routes are built later | **Move that criterion to US-4.1 and US-6.1**, the stories that build those routes. US-1.3 can close in Sprint 1. | Keep US-1.3 open until Sprint 3. |
+| D13 | US-1.3 asked for the API to call the procedures with `CALL`, but those routes are built later | **Move that criterion to US-4.1 and US-6.1**, the stories that build those routes. US-1.3 can close in the Foundation phase. | Keep US-1.3 open until the Orders phase. |
+| D14 | How the work is scheduled | **One continuous run to the deadline, with no sprints.** The work is ordered in four phases (section 6), and each card is picked when the one before it is done. There are no sprint planning, review or retrospective meetings. | Four time-boxed sprints. |
 
-## 6. Sprints (scope only; dates are set at sprint planning)
+## 6. Order of work
 
-| Sprint | Goal | Cards |
+One continuous run to the deadline (decision D14). Phases set the order in which cards are picked; they are not time boxes.
+
+| Phase | Goal | Cards |
 | --- | --- | --- |
 | 1. Foundation | Workflow, CI and a database that meets the brief | US-0.1 to 0.3, US-1.1 to 1.6, US-9.3, US-9.4 (draft) |
 | 2. People and setup | Shell, customers, measurements, garment types, workers | US-0.4, Epics 2, 3, 4, 5 |
