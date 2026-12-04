@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+jobs:
+  checks:
+    # This name is what branch protection requires, so keep it stable.
+    name: Database and tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          # Throwaway database that only exists while this job runs.
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tailorflow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: tailorflow
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Build the database and run the business-rule checks
+        run: bash scripts/check-database.sh
+
+      # The API and web app tests run once those folders exist
+      # (US-0.3 adds server/, US-0.4 adds client/).
+      - name: Set up Node.js
+        if: hashFiles('server/package.json', 'client/package.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: API tests
+        if: hashFiles('server/package.json') != ''
+        working-directory: server
+        run: |
+          npm ci
+          npm test
+
+      - name: Web app tests
+        if: hashFiles('client/package.json') != ''
+        working-directory: client
+        run: |
+          npm ci
+          npm test
