@@ -42,6 +42,7 @@ DROP TABLE IF EXISTS garment_customization, measurement, garment, fabric, orders
 
 DROP PROCEDURE IF EXISTS sp_create_order;
 DROP PROCEDURE IF EXISTS sp_record_measurements;
+DROP FUNCTION  IF EXISTS fn_customer_rules;
 DROP FUNCTION  IF EXISTS fn_derive_order_status;
 DROP FUNCTION  IF EXISTS fn_orders_rules;
 DROP FUNCTION  IF EXISTS fn_garment_rules;
@@ -58,18 +59,30 @@ DROP FUNCTION  IF EXISTS fn_customization_rules;
 --    to count garments on every read.
 -- =====================================================================
 
--- A person who orders clothes. Looked up by phone, which is unique.
+-- A person the shop makes clothes for. A customer is either:
+--   * a main account: holds the family's phone (unique) and address, or
+--   * a sub account: a family member linked to one main account, with no
+--     phone or address of its own (it uses the main account's).
+-- customer_id is the key; the phone is only how the tailor finds the family.
+-- Sub accounts go one level deep only (checked by trg_customer_rules).
 CREATE TABLE customer (
     customer_id      INT GENERATED ALWAYS AS IDENTITY,
+    main_account_id  INT,
     name             VARCHAR(100) NOT NULL,
-    phone            VARCHAR(11)  NOT NULL,
-    address          VARCHAR(255) NOT NULL,
+    phone            VARCHAR(11),
+    address          VARCHAR(255),
     date_registered  DATE         NOT NULL DEFAULT CURRENT_DATE,
-    CONSTRAINT pk_customer         PRIMARY KEY (customer_id),
-    CONSTRAINT uq_customer_phone   UNIQUE (phone),
-    CONSTRAINT chk_customer_phone  CHECK (phone ~ '^03[0-9]{9}$'),
-    CONSTRAINT chk_customer_name   CHECK (btrim(name) <> ''),
-    CONSTRAINT chk_customer_addr   CHECK (btrim(address) <> '')
+    CONSTRAINT pk_customer          PRIMARY KEY (customer_id),
+    CONSTRAINT fk_customer_main     FOREIGN KEY (main_account_id) REFERENCES customer (customer_id),
+    CONSTRAINT uq_customer_phone    UNIQUE (phone),
+    CONSTRAINT chk_customer_phone   CHECK (phone ~ '^03[0-9]{9}$'),
+    CONSTRAINT chk_customer_name    CHECK (btrim(name) <> ''),
+    CONSTRAINT chk_customer_addr    CHECK (btrim(address) <> ''),
+    CONSTRAINT chk_customer_not_own_main CHECK (main_account_id <> customer_id),
+    -- a main account has a phone and an address; a sub account has neither
+    CONSTRAINT chk_customer_account CHECK (
+        (main_account_id IS NULL     AND phone IS NOT NULL AND address IS NOT NULL) OR
+        (main_account_id IS NOT NULL AND phone IS NULL     AND address IS NULL))
 );
 
 -- Someone who works on garments. role says what kind of work they do.
@@ -91,9 +104,12 @@ CREATE TABLE garment_type (
     garment_type_id  INT GENERATED ALWAYS AS IDENTITY,
     type_name        VARCHAR(50) NOT NULL,
     CONSTRAINT pk_garment_type       PRIMARY KEY (garment_type_id),
-    CONSTRAINT uq_garment_type_name  UNIQUE (type_name),
     CONSTRAINT chk_garment_type_name CHECK (btrim(type_name) <> '')
 );
+-- Names are unique regardless of capitals and outer spaces, so "Kurta"
+-- and "kurta " can't both exist. A UNIQUE constraint can't compare
+-- lower-cased values, so this is a named unique index instead.
+CREATE UNIQUE INDEX uq_garment_type_name ON garment_type (lower(btrim(type_name)));
 
 -- The measurements a garment type needs (Chest, Sleeve, ...).
 CREATE TABLE garment_measurement (
@@ -162,17 +178,18 @@ CREATE TABLE fabric (
     CONSTRAINT chk_fabric_color CHECK (btrim(color) <> '')
 );
 
--- One piece of clothing in an order. At most one worker at a time.
+-- One piece of clothing, made from one fabric. At most one worker at a time.
+-- A garment has no order_id of its own: it belongs to the order of its
+-- fabric (Order 1-N Fabric 1-N Garment). Storing order_id here as well
+-- would make it depend on fabric_id, which breaks 3NF (decision D12).
 CREATE TABLE garment (
     garment_id       INT GENERATED ALWAYS AS IDENTITY,
-    order_id         INT         NOT NULL,
+    fabric_id        INT         NOT NULL,
     garment_type_id  INT         NOT NULL,
     worker_id        INT,
-    fabric_id        INT         NOT NULL,
     status           VARCHAR(12) NOT NULL DEFAULT 'not_started',
     notes            TEXT,
     CONSTRAINT pk_garment          PRIMARY KEY (garment_id),
-    CONSTRAINT fk_garment_order    FOREIGN KEY (order_id)        REFERENCES orders (order_id),
     CONSTRAINT fk_garment_type     FOREIGN KEY (garment_type_id) REFERENCES garment_type (garment_type_id),
     CONSTRAINT fk_garment_worker   FOREIGN KEY (worker_id)       REFERENCES worker (worker_id),
     CONSTRAINT fk_garment_fabric   FOREIGN KEY (fabric_id)       REFERENCES fabric (fabric_id),
@@ -215,10 +232,11 @@ CREATE TABLE measurement (
 CREATE INDEX idx_orders_customer     ON orders (customer_id);
 CREATE INDEX idx_orders_open_due     ON orders (delivery_date) WHERE status NOT IN ('delivered', 'cancelled');
 CREATE INDEX idx_fabric_order        ON fabric (order_id);
-CREATE INDEX idx_garment_order       ON garment (order_id);
+CREATE INDEX idx_garment_fabric      ON garment (fabric_id);
 CREATE INDEX idx_garment_worker      ON garment (worker_id);
 CREATE INDEX idx_measurement_lookup  ON measurement (customer_id, garment_measurement_id, date_recorded DESC);
 CREATE INDEX idx_customer_name       ON customer (lower(name));
+CREATE INDEX idx_customer_main       ON customer (main_account_id);
 
 
 -- =====================================================================
@@ -226,12 +244,13 @@ CREATE INDEX idx_customer_name       ON customer (lower(name));
 -- =====================================================================
 
 -- Home screen: open orders due within the next 7 days (overdue ones
--- included), soonest first.
+-- included), soonest first. A family member's order shows the main
+-- account's phone, since that is the number to call.
 CREATE VIEW vw_upcoming_orders AS
 SELECT o.order_id,
        o.customer_id,
        c.name                        AS customer_name,
-       c.phone,
+       COALESCE(c.phone, m.phone)    AS phone,
        o.order_type,
        o.order_date,
        o.delivery_date,
@@ -241,7 +260,8 @@ SELECT o.order_id,
        o.status,
        o.payment_status
 FROM   orders o
-JOIN   customer c ON c.customer_id = o.customer_id
+JOIN   customer c      ON c.customer_id = o.customer_id
+LEFT   JOIN customer m ON m.customer_id = c.main_account_id
 WHERE  o.status NOT IN ('delivered', 'cancelled')
   AND  o.delivery_date <= CURRENT_DATE + 7
 ORDER  BY o.delivery_date, o.order_id;
@@ -267,7 +287,7 @@ ORDER  BY m.customer_id, m.garment_measurement_id, m.date_recorded DESC, m.measu
 -- options in one row.
 CREATE VIEW vw_garment_details AS
 SELECT g.garment_id,
-       g.order_id,
+       f.order_id,
        g.garment_type_id,
        gt.type_name,
        g.fabric_id,
@@ -294,6 +314,37 @@ LEFT   JOIN worker w   ON w.worker_id = g.worker_id;
 --    them straight to the screen.
 -- =====================================================================
 
+-- Rules on customer accounts: sub accounts go one level deep only.
+--   * a family member must be linked to a main account, not to another
+--     family member
+--   * a customer who has family members can't become a family member
+CREATE FUNCTION fn_customer_rules()
+RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_main_of_main INT;
+BEGIN
+    IF NEW.main_account_id IS NOT NULL THEN
+        SELECT main_account_id INTO v_main_of_main
+        FROM   customer WHERE customer_id = NEW.main_account_id;
+        IF v_main_of_main IS NOT NULL THEN
+            RAISE EXCEPTION 'Customer % is a family member, not a main account. Add the new person to the family''s main account instead.',
+                NEW.main_account_id;
+        END IF;
+
+        IF TG_OP = 'UPDATE' AND EXISTS (SELECT 1 FROM customer WHERE main_account_id = NEW.customer_id) THEN
+            RAISE EXCEPTION 'Customer % has family members, so it can''t become a family member itself.', NEW.customer_id;
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_customer_rules
+BEFORE INSERT OR UPDATE OF main_account_id ON customer
+FOR EACH ROW EXECUTE FUNCTION fn_customer_rules();
+
+
 -- Works out what an open order's status should be from its garments:
 --   all garments completed           -> ready
 --   any garment stitching/completed  -> stitching
@@ -303,14 +354,15 @@ CREATE FUNCTION fn_derive_order_status(p_order_id INT)
 RETURNS TEXT
 LANGUAGE sql STABLE AS $$
     SELECT CASE
-             WHEN count(*) = 0                                 THEN 'booked'
-             WHEN bool_and(status = 'completed')               THEN 'ready'
-             WHEN bool_or(status IN ('stitching', 'completed')) THEN 'stitching'
-             WHEN bool_or(status = 'cutting')                  THEN 'cutting'
+             WHEN count(*) = 0                                   THEN 'booked'
+             WHEN bool_and(g.status = 'completed')               THEN 'ready'
+             WHEN bool_or(g.status IN ('stitching', 'completed')) THEN 'stitching'
+             WHEN bool_or(g.status = 'cutting')                  THEN 'cutting'
              ELSE 'booked'
            END
-    FROM   garment
-    WHERE  order_id = p_order_id;
+    FROM   garment g
+    JOIN   fabric f ON f.fabric_id = g.fabric_id
+    WHERE  f.order_id = p_order_id;
 $$;
 
 -- Rules on orders:
@@ -359,7 +411,10 @@ BEGIN
         RAISE EXCEPTION 'The customer and order type can''t be changed after an order is booked.';
     END IF;
 
-    NEW.number_of_garments := (SELECT count(*) FROM garment WHERE order_id = NEW.order_id);
+    NEW.number_of_garments := (SELECT count(*)
+                               FROM   garment g
+                               JOIN   fabric f ON f.fabric_id = g.fabric_id
+                               WHERE  f.order_id = NEW.order_id);
 
     IF NEW.status <> OLD.status THEN
         IF NEW.status = 'cancelled' THEN
@@ -393,38 +448,41 @@ BEFORE INSERT OR UPDATE ON orders
 FOR EACH ROW EXECUTE FUNCTION fn_orders_rules();
 
 
--- Rules on garments when they are added or changed:
+-- Rules on garments when they are added or changed. A garment's order is
+-- the order of its fabric.
 --   * garments of a delivered or cancelled order can't be changed
---   * a garment can't move to another order or change its type
---   * the fabric must belong to the garment's own order
+--   * a garment can't move to another order (it may switch to another
+--     fabric of the same order) or change its type
 --   * a worker marked unavailable can't be given new work
 --   * work can't start (status leaves 'not_started') without a worker
 CREATE FUNCTION fn_garment_rules()
 RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
+    v_order_id      INT;
+    v_old_order_id  INT;
     v_order_status  TEXT;
-    v_fabric_order  INT;
     v_available     BOOLEAN;
 BEGIN
+    SELECT f.order_id, o.status INTO v_order_id, v_order_status
+    FROM   fabric f JOIN orders o ON o.order_id = f.order_id
+    WHERE  f.fabric_id = NEW.fabric_id;
+
     IF TG_OP = 'UPDATE' THEN
-        IF NEW.order_id <> OLD.order_id THEN
-            RAISE EXCEPTION 'A garment can''t be moved to another order.';
+        IF NEW.fabric_id <> OLD.fabric_id THEN
+            SELECT order_id INTO v_old_order_id FROM fabric WHERE fabric_id = OLD.fabric_id;
+            IF v_order_id <> v_old_order_id THEN
+                RAISE EXCEPTION 'Fabric % belongs to order %. A garment can only use fabric from its own order.',
+                    NEW.fabric_id, v_order_id;
+            END IF;
         END IF;
         IF NEW.garment_type_id <> OLD.garment_type_id THEN
             RAISE EXCEPTION 'A garment''s type can''t be changed. Remove it and add a new garment instead.';
         END IF;
     END IF;
 
-    SELECT status INTO v_order_status FROM orders WHERE order_id = NEW.order_id;
     IF v_order_status IN ('delivered', 'cancelled') THEN
-        RAISE EXCEPTION 'Order % is %, so its garments can no longer be changed.', NEW.order_id, v_order_status;
-    END IF;
-
-    SELECT order_id INTO v_fabric_order FROM fabric WHERE fabric_id = NEW.fabric_id;
-    IF FOUND AND v_fabric_order <> NEW.order_id THEN
-        RAISE EXCEPTION 'Fabric % belongs to order %. A garment can only use fabric from its own order.',
-            NEW.fabric_id, v_fabric_order;
+        RAISE EXCEPTION 'Order % is %, so its garments can no longer be changed.', v_order_id, v_order_status;
     END IF;
 
     IF NEW.worker_id IS NOT NULL
@@ -456,20 +514,25 @@ CREATE FUNCTION fn_garment_delete_rules()
 RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
+    v_order_id     INT;
     v_order_status TEXT;
 BEGIN
-    SELECT status INTO v_order_status FROM orders WHERE order_id = OLD.order_id;
+    SELECT f.order_id, o.status INTO v_order_id, v_order_status
+    FROM   fabric f JOIN orders o ON o.order_id = f.order_id
+    WHERE  f.fabric_id = OLD.fabric_id;
+
     IF v_order_status IN ('delivered', 'cancelled') THEN
-        RAISE EXCEPTION 'Order % is %, so its garments can no longer be removed.', OLD.order_id, v_order_status;
+        RAISE EXCEPTION 'Order % is %, so its garments can no longer be removed.', v_order_id, v_order_status;
     END IF;
 
     IF OLD.status <> 'not_started' THEN
         RAISE EXCEPTION 'Garment % can''t be removed because work on it has already started.', OLD.garment_id;
     END IF;
 
-    IF NOT EXISTS (SELECT 1 FROM garment
-                   WHERE order_id = OLD.order_id AND garment_id <> OLD.garment_id) THEN
-        RAISE EXCEPTION 'An order needs at least one garment. Cancel order % instead.', OLD.order_id;
+    IF NOT EXISTS (SELECT 1
+                   FROM   garment g JOIN fabric f ON f.fabric_id = g.fabric_id
+                   WHERE  f.order_id = v_order_id AND g.garment_id <> OLD.garment_id) THEN
+        RAISE EXCEPTION 'An order needs at least one garment. Cancel order % instead.', v_order_id;
     END IF;
 
     RETURN OLD;
@@ -492,9 +555,9 @@ DECLARE
     v_order_id INT;
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        v_order_id := OLD.order_id;
+        SELECT order_id INTO v_order_id FROM fabric WHERE fabric_id = OLD.fabric_id;
     ELSE
-        v_order_id := NEW.order_id;
+        SELECT order_id INTO v_order_id FROM fabric WHERE fabric_id = NEW.fabric_id;
     END IF;
 
     UPDATE orders
@@ -633,11 +696,10 @@ BEGIN
             RAISE EXCEPTION 'Each garment must use one of the fabrics added to this order.';
         END IF;
 
-        INSERT INTO garment (order_id, garment_type_id, worker_id, fabric_id, notes)
-        VALUES (p_order_id,
+        INSERT INTO garment (fabric_id, garment_type_id, worker_id, notes)
+        VALUES (v_fabric_ids[v_index + 1],
                 (v_item ->> 'garment_type_id')::INT,
                 (v_item ->> 'worker_id')::INT,
-                v_fabric_ids[v_index + 1],
                 NULLIF(btrim(v_item ->> 'notes'), ''))
         RETURNING garment_id INTO v_new_id;
 
@@ -789,9 +851,12 @@ CREATE FUNCTION pg_temp.gar(p_type TEXT, p_fabric INT, p_notes TEXT, VARIADIC p_
                                  'fabric_index',    p_fabric,
                                  'notes',           p_notes,
                                  'option_ids',      pg_temp.opts(p_type, VARIADIC p_choices)) $$;
+-- the order a fabric (and so its garments) belongs to
+CREATE FUNCTION pg_temp.order_of(p_fabric INT) RETURNS INT LANGUAGE sql AS
+    $$ SELECT order_id FROM fabric WHERE fabric_id = p_fabric $$;
 -- n-th garment (1, 2, ...) of an order
 CREATE FUNCTION pg_temp.nth(p_order INT, p_n INT) RETURNS INT LANGUAGE sql AS
-    $$ SELECT garment_id FROM garment WHERE order_id = p_order ORDER BY garment_id OFFSET p_n - 1 LIMIT 1 $$;
+    $$ SELECT garment_id FROM garment WHERE pg_temp.order_of(fabric_id) = p_order ORDER BY garment_id OFFSET p_n - 1 LIMIT 1 $$;
 -- measure('0321...', 'Kurta', date, 'Chest=42', 'Collar=39=cm')
 CREATE FUNCTION pg_temp.measure(p_phone TEXT, p_type TEXT, p_date DATE, VARIADIC p_pairs TEXT[]) RETURNS VOID LANGUAGE sql AS
     $$ INSERT INTO measurement (customer_id, garment_measurement_id, value, unit, date_recorded)
@@ -863,8 +928,8 @@ BEGIN
              pg_temp.gar('Shalwar Kameez', 0, NULL, 'Collar:Band', 'Cuff:Square', 'Pockets:Side', 'Daman:Round'),
              pg_temp.gar('Waistcoat',      1, NULL, 'Neck:V-neck', 'Pockets:Two', 'Buttons:5')),
          o_bilal_old);
-    UPDATE garment SET worker_id = pg_temp.wkr('Rashid') WHERE order_id = o_bilal_old;
-    UPDATE garment SET status = 'completed'             WHERE order_id = o_bilal_old;
+    UPDATE garment SET worker_id = pg_temp.wkr('Rashid') WHERE pg_temp.order_of(fabric_id) = o_bilal_old;
+    UPDATE garment SET status = 'completed'             WHERE pg_temp.order_of(fabric_id) = o_bilal_old;
     UPDATE orders  SET payment_status = 'paid', status = 'delivered' WHERE order_id = o_bilal_old;
 
     -- 2. Sana Mirza: all garments done, paid, due today -> ready for pickup
@@ -875,7 +940,7 @@ BEGIN
              pg_temp.gar('Shalwar Kameez', 1, NULL,            'Collar:Band', 'Cuff:Plain', 'Daman:Round'),
              pg_temp.gar('Kurta',          0, NULL,            'Collar:Round neck', 'Placket:Hidden', 'Daman:Round')),
          o_sana);
-    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'completed' WHERE order_id = o_sana;
+    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'completed' WHERE pg_temp.order_of(fabric_id) = o_sana;
     UPDATE orders  SET payment_status = 'paid' WHERE order_id = o_sana;
 
     -- 3. Bilal Ahmed, this week: kameez being stitched, waistcoat not started
@@ -894,7 +959,7 @@ BEGIN
          jsonb_build_array(pg_temp.fab('Wool blend', 'Charcoal')),
          jsonb_build_array(pg_temp.gar('Trouser', 0, NULL, 'Fit:Slim', 'Pleats:None', 'Pockets:Slant')),
          o_usman);
-    UPDATE garment SET worker_id = pg_temp.wkr('Imran'), status = 'cutting' WHERE order_id = o_usman;
+    UPDATE garment SET worker_id = pg_temp.wkr('Imran'), status = 'cutting' WHERE pg_temp.order_of(fabric_id) = o_usman;
 
     -- 5. Hira Qureshi: four garments, nothing started yet -> booked
     CALL sp_create_order(pg_temp.cust('03452233445'), 'new', NULL, d - 2, d + 4, 18000, 'advance',
@@ -911,8 +976,8 @@ BEGIN
          jsonb_build_array(pg_temp.fab('Jamawar', 'Ivory')),
          jsonb_build_array(pg_temp.gar('Sherwani', 0, NULL, 'Collar:Prince', 'Embroidery:Collar only', 'Buttons:Metal')),
          o_kamran);
-    UPDATE garment SET worker_id = pg_temp.wkr('Nadeem') WHERE order_id = o_kamran;
-    UPDATE garment SET status = 'completed'             WHERE order_id = o_kamran;
+    UPDATE garment SET worker_id = pg_temp.wkr('Nadeem') WHERE pg_temp.order_of(fabric_id) = o_kamran;
+    UPDATE garment SET status = 'completed'             WHERE pg_temp.order_of(fabric_id) = o_kamran;
     UPDATE orders  SET payment_status = 'paid', status = 'delivered' WHERE order_id = o_kamran;
 
     -- ... and now an alteration of it (business rule: alterations are new orders)
@@ -921,7 +986,7 @@ BEGIN
          jsonb_build_array(jsonb_build_object('garment_type_id', pg_temp.gtype('Sherwani'), 'fabric_index', 0,
                                               'notes', 'Take in waist by 1 inch, shorten sleeves by half an inch')),
          o_kamran_alt);
-    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'stitching' WHERE order_id = o_kamran_alt;
+    UPDATE garment SET worker_id = pg_temp.wkr('Zubair'), status = 'stitching' WHERE pg_temp.order_of(fabric_id) = o_kamran_alt;
 
     -- 7. Ayesha Khan: five garments at different stages, fully paid
     CALL sp_create_order(pg_temp.cust('03218889900'), 'new', NULL, d - 12, d + 5, 24000, 'paid',

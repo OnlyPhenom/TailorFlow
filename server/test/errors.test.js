@@ -61,6 +61,22 @@ test('a duplicate value answers 409 with a plain message', async () => {
   assert.equal(res.body.error, 'A customer with this phone number is already registered.');
 });
 
+test('a family member given their own phone answers 400 with a plain message', async () => {
+  const error = await refusedBy(
+    "INSERT INTO customer (main_account_id, name, phone) VALUES (1, 'Test', '03009998887')",
+  );
+  const res = reply(error);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error, /^A customer needs a phone and an address\./);
+});
+
+test('a garment type name that differs only in capitals answers 409', async () => {
+  const error = await refusedBy("INSERT INTO garment_type (type_name) VALUES ('KURTA')");
+  const res = reply(error);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.error, 'A garment type with this name already exists.');
+});
+
 test('raw database wording never reaches the reply', async () => {
   const error = await refusedBy("INSERT INTO customer (name, phone, address) VALUES ('Test', '123', 'x')");
   const res = reply(error);
