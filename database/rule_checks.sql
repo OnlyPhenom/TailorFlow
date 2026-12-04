@@ -10,17 +10,18 @@
 --    psql -U postgres -d tailorflow -f database/rule_checks.sql
 --
 --  Sample ids used below:
---    order 1  Bilal Ahmed, delivered        order 5  Hira Qureshi, booked (4 garments)
---    order 2  Sana Mirza, ready + paid      order 8  Ayesha Khan, stitching
+--    order 1  Bilal Ahmed, delivered        order 5  Haris Qureshi, booked (4 garments)
+--    order 2  Saad Mirza, ready + paid      order 8  Adeel Khan, stitching
 --    order 3  Bilal Ahmed, stitching        order 9  Faisal Iqbal, cancelled
 --    order 4  Usman Tariq, cutting          order 10 Bilal Ahmad, booked (1 garment)
+--    order 11 Zain Ahmed (Bilal Ahmed's son), stitching, overdue
 --    garment 6 = order 3, being stitched    garment 9 = order 5, not started, Collar: None
 --    garment 21 = only garment of order 10  fabric 1 = belongs to order 1
 --    garment 1 = order 1 (delivered), Collar: Band
 --    garment 20 = only garment of order 9 (cancelled)
 --    fabric 8 = belongs to order 5 (open), used by garments 9 and 11
---    customer 1 = Bilal Ahmed, a main account (a family member is added
---                 to it below, for the account checks)
+--    customer 1 = Bilal Ahmed, a main account with two family members
+--                 (sub accounts): Zain Ahmed and Owais Ahmed
 -- =====================================================================
 
 BEGIN;
@@ -94,21 +95,18 @@ CREATE FUNCTION pg_temp.must_equal(p_actual TEXT, p_expected TEXT) RETURNS TEXT 
                 ELSE 'FAIL  expected ' || p_expected || ' but got ' || COALESCE(p_actual, 'NULL') END;
 $$;
 
--- A family member (sub account) of customer 1, used by checks 33 and 34
-INSERT INTO customer (main_account_id, name) VALUES (1, 'Rule check family member');
-
 SELECT rule, result FROM (VALUES
 
 -- Customers ------------------------------------------------------------
 ( 1, 'A customer''s phone number must be unique',
      pg_temp.must_fail($q$ INSERT INTO customer (name, phone, address)
-                           VALUES ('Ali Raza', '03001122334', 'Block 6, PECHS') $q$)),
+                           VALUES ('Ali Raza', '03000000103', 'Block 6, PECHS') $q$)),
 ( 2, 'A phone number must be 11 digits starting with 03',
      pg_temp.must_fail($q$ INSERT INTO customer (name, phone, address)
                            VALUES ('Ali Raza', '0300-112233', 'Block 6, PECHS') $q$)),
 ( 3, 'A customer is not added until all details are entered',
      pg_temp.must_fail($q$ INSERT INTO customer (name, phone, address)
-                           VALUES ('Ali Raza', '03009998887', '   ') $q$)),
+                           VALUES ('Ali Raza', '03000000999', '   ') $q$)),
 
 -- Orders ---------------------------------------------------------------
 ( 4, 'Delivery date must be on or after the order date',
@@ -185,19 +183,19 @@ SELECT rule, result FROM (VALUES
 (29, 'The latest-measurements view shows the newest chest value (42)',
      pg_temp.must_equal((SELECT value::INT::TEXT FROM vw_latest_measurements
                          WHERE customer_id = 1 AND type_name = 'Shalwar Kameez' AND measurement_name = 'Chest'), '42')),
-(30, 'Upcoming deliveries lists the 5 open orders due within a week',
-     pg_temp.must_equal((SELECT string_agg(order_id::TEXT, ',' ORDER BY order_id) FROM vw_upcoming_orders), '2,4,5,7,8')),
+(30, 'Upcoming deliveries lists the 6 open orders due within a week, overdue order 11 included',
+     pg_temp.must_equal((SELECT string_agg(order_id::TEXT, ',' ORDER BY order_id) FROM vw_upcoming_orders), '2,4,5,7,8,11')),
 
 -- Tables, keys and constraints (US-1.1) --------------------------------
 (31, 'A family member has no phone of their own (uses the main account''s)',
      pg_temp.must_fail($q$ INSERT INTO customer (main_account_id, name, phone)
-                           VALUES (1, 'Hamza Ahmed', '03009998887') $q$)),
+                           VALUES (1, 'Hamza Ahmed', '03000000999') $q$)),
 (32, 'A main account needs a phone and an address',
      pg_temp.must_fail($q$ INSERT INTO customer (name, address) VALUES ('Ali Raza', 'Block 6, PECHS') $q$)),
 (33, 'A family member can''t have family members of their own',
      pg_temp.must_fail($q$ INSERT INTO customer (main_account_id, name)
                            SELECT customer_id, 'Ali Ahmed' FROM customer
-                           WHERE  name = 'Rule check family member' $q$)),
+                           WHERE  name = 'Zain Ahmed' $q$)),
 (34, 'A customer with family members can''t become a family member',
      pg_temp.must_fail($q$ UPDATE customer SET main_account_id = 2, phone = NULL, address = NULL
                            WHERE customer_id = 1 $q$)),
@@ -213,7 +211,7 @@ SELECT rule, result FROM (VALUES
                            AND contype IN ('p', 'f', 'u', 'c')
                            AND conname ~ '(_pkey|_fkey|_key|_check|_excl)$'), 'none')),
 (38, 'A worker''s phone number must be unique',
-     pg_temp.must_fail($q$ INSERT INTO worker (name, phone, role) VALUES ('Tariq', '03015550101', 'cutter') $q$)),
+     pg_temp.must_fail($q$ INSERT INTO worker (name, phone, role) VALUES ('Tariq', '03000000201', 'cutter') $q$)),
 (39, 'An order''s price can''t be negative',
      pg_temp.must_fail($q$ UPDATE orders SET total_price = -1 WHERE order_id = 5 $q$)),
 (40, 'A garment''s status comes from a fixed list',
@@ -274,7 +272,7 @@ SELECT rule, result FROM (VALUES
                  CALL sp_create_order(v_member, 'new', NULL, CURRENT_DATE, CURRENT_DATE + 3, 1500, 'unpaid',
                       '[{"fabric_type":"Lawn","color":"White"}]', '[{"garment_type_id":1,"fabric_index":0}]', v_order);
              END $d$ $q$,
-         $q$ SELECT phone FROM vw_upcoming_orders WHERE customer_name = 'Hamza Ahmed' $q$), '03214567890')),
+         $q$ SELECT phone FROM vw_upcoming_orders WHERE customer_name = 'Hamza Ahmed' $q$), '03000000101')),
 (57, 'A measurement recorded again today replaces the older value in the latest view',
      pg_temp.must_equal(pg_temp.value_after(
          $q$ CALL sp_record_measurements(1, '[{"garment_measurement_id":2,"value":43}]', NULL) $q$,
@@ -291,7 +289,34 @@ SELECT rule, result FROM (VALUES
                          FROM vw_garment_details WHERE garment_id = 1),
                         '1 | Shalwar Kameez | Wash & wear | White | Rashid | Collar: Band, Cuff: Square, Daman: Round, Pockets: Side')),
 (61, 'A garment with no options shows blank options, not NULL (garment 14)',
-     pg_temp.must_equal((SELECT options FROM vw_garment_details WHERE garment_id = 14), ''))
+     pg_temp.must_equal((SELECT options FROM vw_garment_details WHERE garment_id = 14), '')),
+
+-- Sample data (US-1.5) -------------------------------------------------
+(62, 'Sample customers: 8 main accounts, one of them with 2 family members',
+     pg_temp.must_equal((SELECT count(*) FILTER (WHERE main_account_id IS NULL) || ' main accounts, '
+                              || count(*) FILTER (WHERE main_account_id IS NOT NULL) || ' family members of '
+                              || count(DISTINCT main_account_id) || ' account'
+                         FROM customer), '8 main accounts, 2 family members of 1 account')),
+(63, 'Sample workers: 5, one of them unavailable',
+     pg_temp.must_equal((SELECT count(*) || ' workers, ' || count(*) FILTER (WHERE NOT available) || ' unavailable'
+                         FROM worker), '5 workers, 1 unavailable')),
+(64, 'Sample garment types: 5, each with measurement fields and design options',
+     pg_temp.must_equal((SELECT count(*)::TEXT FROM garment_type gt
+                         WHERE EXISTS (SELECT 1 FROM garment_measurement gm WHERE gm.garment_type_id = gt.garment_type_id)
+                           AND EXISTS (SELECT 1 FROM customization_option co WHERE co.garment_type_id = gt.garment_type_id)),
+                        '5')),
+(65, 'Sample orders: at least one at every status, plus an alteration',
+     pg_temp.must_equal((SELECT string_agg(DISTINCT status, ', ' ORDER BY status)
+                              || ' + ' || count(*) FILTER (WHERE order_type = 'alteration') || ' alteration'
+                         FROM orders),
+                        'booked, cancelled, cutting, delivered, ready, stitching + 1 alteration')),
+(66, 'Sample dates follow today: upcoming deliveries include overdue and not-yet-due orders',
+     pg_temp.must_equal((SELECT count(*) FILTER (WHERE days_left < 0) || ' overdue, '
+                              || count(*) FILTER (WHERE days_left >= 0) || ' due within a week'
+                         FROM vw_upcoming_orders), '1 overdue, 5 due within a week')),
+(67, 'Sample phone numbers are all dummies (0300-00001xx customers, 0300-00002xx workers)',
+     pg_temp.must_equal((SELECT (SELECT count(*) FROM customer WHERE phone !~ '^030000001[0-9]{2}$')
+                              + (SELECT count(*) FROM worker   WHERE phone !~ '^030000002[0-9]{2}$'))::TEXT, '0'))
 
 ) AS checks(n, rule, result)
 ORDER BY n;

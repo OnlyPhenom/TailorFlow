@@ -54,7 +54,7 @@ test('a broken check constraint answers 400 with a plain message', async () => {
 
 test('a duplicate value answers 409 with a plain message', async () => {
   const error = await refusedBy(
-    "INSERT INTO customer (name, phone, address) VALUES ('Test', '03001122334', 'Test address')",
+    "INSERT INTO customer (name, phone, address) VALUES ('Test', '03000000103', 'Test address')",
   );
   const res = reply(error);
   assert.equal(res.statusCode, 409);
@@ -63,7 +63,7 @@ test('a duplicate value answers 409 with a plain message', async () => {
 
 test('a family member given their own phone answers 400 with a plain message', async () => {
   const error = await refusedBy(
-    "INSERT INTO customer (main_account_id, name, phone) VALUES (1, 'Test', '03009998887')",
+    "INSERT INTO customer (main_account_id, name, phone) VALUES (1, 'Test', '03000000999')",
   );
   const res = reply(error);
   assert.equal(res.statusCode, 400);
