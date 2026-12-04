@@ -45,6 +45,7 @@ DROP PROCEDURE IF EXISTS sp_record_measurements;
 DROP FUNCTION  IF EXISTS fn_customer_rules;
 DROP FUNCTION  IF EXISTS fn_derive_order_status;
 DROP FUNCTION  IF EXISTS fn_orders_rules;
+DROP FUNCTION  IF EXISTS fn_fabric_rules;
 DROP FUNCTION  IF EXISTS fn_garment_rules;
 DROP FUNCTION  IF EXISTS fn_garment_delete_rules;
 DROP FUNCTION  IF EXISTS fn_garment_sync_order;
@@ -448,6 +449,47 @@ BEFORE INSERT OR UPDATE ON orders
 FOR EACH ROW EXECUTE FUNCTION fn_orders_rules();
 
 
+-- Rules on fabrics:
+--   * a fabric belongs to one order and can't be moved to another one
+--     (its garments would move with it, and both orders' garment counts
+--     and statuses would be wrong)
+--   * fabrics of a delivered or cancelled order can't be added, changed
+--     or removed
+CREATE FUNCTION fn_fabric_rules()
+RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_order_id      INT;
+    v_order_status  TEXT;
+BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.order_id <> OLD.order_id THEN
+        RAISE EXCEPTION 'Fabric % belongs to order % and can''t be moved to another order.',
+            OLD.fabric_id, OLD.order_id;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        v_order_id := OLD.order_id;
+    ELSE
+        v_order_id := NEW.order_id;
+    END IF;
+
+    SELECT status INTO v_order_status FROM orders WHERE order_id = v_order_id;
+    IF v_order_status IN ('delivered', 'cancelled') THEN
+        RAISE EXCEPTION 'Order % is %, so its fabrics can no longer be changed.', v_order_id, v_order_status;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_fabric_rules
+BEFORE INSERT OR UPDATE OR DELETE ON fabric
+FOR EACH ROW EXECUTE FUNCTION fn_fabric_rules();
+
+
 -- Rules on garments when they are added or changed. A garment's order is
 -- the order of its fabric.
 --   * garments of a delivered or cancelled order can't be changed
@@ -575,17 +617,51 @@ FOR EACH ROW EXECUTE FUNCTION fn_garment_sync_order();
 
 
 -- Rules on the options chosen for a garment:
+--   * options of a delivered or cancelled order's garments can't be
+--     added, changed or removed
 --   * the option must be offered for the garment's type
---   * only one option per category (a collar is Band or Shirt, not both)
+--   * only one option per category (a collar is Band or Shirt, not both);
+--     swapping a chosen option for another of the same category is allowed
 CREATE FUNCTION fn_customization_rules()
 RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
+    v_order_id      INT;
+    v_order_status  TEXT;
     v_garment_type  INT;
     v_option_type   INT;
     v_category      TEXT;
 BEGIN
-    SELECT garment_type_id INTO v_garment_type FROM garment WHERE garment_id = NEW.garment_id;
+    -- the garment the choice is taken from (when it is changed or removed)
+    IF TG_OP IN ('UPDATE', 'DELETE') THEN
+        SELECT f.order_id, o.status INTO v_order_id, v_order_status
+        FROM   garment g
+        JOIN   fabric f ON f.fabric_id = g.fabric_id
+        JOIN   orders o ON o.order_id = f.order_id
+        WHERE  g.garment_id = OLD.garment_id;
+
+        IF v_order_status IN ('delivered', 'cancelled') THEN
+            RAISE EXCEPTION 'Order % is %, so its garments'' options can no longer be changed.',
+                v_order_id, v_order_status;
+        END IF;
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+
+    -- the garment the choice is given to
+    SELECT f.order_id, o.status, g.garment_type_id INTO v_order_id, v_order_status, v_garment_type
+    FROM   garment g
+    JOIN   fabric f ON f.fabric_id = g.fabric_id
+    JOIN   orders o ON o.order_id = f.order_id
+    WHERE  g.garment_id = NEW.garment_id;
+
+    IF v_order_status IN ('delivered', 'cancelled') THEN
+        RAISE EXCEPTION 'Order % is %, so its garments'' options can no longer be changed.',
+            v_order_id, v_order_status;
+    END IF;
+
     SELECT garment_type_id, category INTO v_option_type, v_category
     FROM   customization_option WHERE option_id = NEW.option_id;
 
@@ -593,12 +669,16 @@ BEGIN
         RAISE EXCEPTION 'Option % is not offered for this type of garment.', NEW.option_id;
     END IF;
 
+    -- another option of the same category, not counting the row being changed
     IF EXISTS (SELECT 1
                FROM   garment_customization gc
                JOIN   customization_option co ON co.option_id = gc.option_id
                WHERE  gc.garment_id = NEW.garment_id
                  AND  co.category = v_category
-                 AND  gc.option_id <> NEW.option_id) THEN
+                 AND  gc.option_id <> NEW.option_id
+                 AND  NOT (TG_OP = 'UPDATE'
+                           AND gc.garment_id = OLD.garment_id
+                           AND gc.option_id  = OLD.option_id)) THEN
         RAISE EXCEPTION 'Garment % already has a % option. Choose only one option per category.',
             NEW.garment_id, v_category;
     END IF;
@@ -608,7 +688,7 @@ END;
 $$;
 
 CREATE TRIGGER trg_customization_rules
-BEFORE INSERT OR UPDATE ON garment_customization
+BEFORE INSERT OR UPDATE OR DELETE ON garment_customization
 FOR EACH ROW EXECUTE FUNCTION fn_customization_rules();
 
 
