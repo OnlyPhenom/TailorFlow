@@ -227,7 +227,11 @@ SELECT rule, result FROM (VALUES
      pg_temp.must_equal((SELECT count(*)::TEXT FROM orders o
                          WHERE o.number_of_garments <> (SELECT count(*) FROM garment g
                                                         JOIN fabric f ON f.fabric_id = g.fabric_id
-                                                        WHERE f.order_id = o.order_id)), '0'))
+                                                        WHERE f.order_id = o.order_id)), '0')),
+(51, 'A garment of a delivered order can''t be changed',
+     pg_temp.must_fail($q$ UPDATE garment SET notes = 'Changed after delivery' WHERE garment_id = 1 $q$)),
+(52, 'A garment of a cancelled order can''t be removed',
+     pg_temp.must_fail_with($q$ DELETE FROM garment WHERE garment_id = 20 $q$, 'is cancelled'))
 
 ) AS checks(n, rule, result)
 ORDER BY n;
