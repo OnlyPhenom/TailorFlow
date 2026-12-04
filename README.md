@@ -22,8 +22,12 @@ The browser never talks to the database. React calls the Express API, and the AP
 database/
   tailorflow.sql     Creates every table, constraint, view, procedure and trigger, then loads sample data
   rule_checks.sql    Tries to break each business rule; every row should say PASS
-server/              Express API (step 3)
-client/              React web app (steps 4 to 6)
+docs/
+  product-backlog.md User stories, acceptance criteria, Definition of Done and design decisions
+.github/
+  pull_request_template.md  The checklist every pull request fills in
+server/              Express API (not added yet)
+client/              React web app (not added yet)
 ```
 
 ## Set up the database
@@ -52,17 +56,53 @@ PostgreSQL's `psql` is in `C:\Program Files\PostgreSQL\18\bin` on Windows; chang
 
 Running step 2 again resets the database to the sample data. The sample dates are relative to today, so the "upcoming deliveries" list always has entries.
 
-## Build plan
+## How we work
 
-| Step | What                                                         | Status |
-| ---- | ------------------------------------------------------------ | ------ |
-| 1    | Repository skeleton, README, `.gitignore`                    | Done   |
-| 2    | Database script: schema, rules, procedures, sample data      | Done   |
-| 3    | Express API with one endpoint group per use case             | Next   |
-| 4    | React layout, Customers, Customer profile, Measurements      |        |
-| 5    | New order, Orders list, Order detail                         |        |
-| 6    | Workers, Garment types, Home                                 |        |
-| 7    | Final README, ZIP for submission, screenshots for the report |        |
+The work is planned as user stories (`US-x.y`) on our Trello board, which only team members can open. The full backlog, with every story's acceptance criteria, is in [`docs/product-backlog.md`](docs/product-backlog.md). One card is one story, one branch and one pull request.
+
+### Branches
+
+| Branch | What it is for |
+| ------ | -------------- |
+| `main` | Stable, demo-ready code. It only receives `develop`, through a pull request, at the end of a sprint or before a demo. |
+| `develop` | Where finished stories come together. Every story's pull request goes here. |
+| `feature/US-x.y-short-name` | New features, one per card |
+| `chore/US-x.y-short-name` | Setup work, such as tooling or CI |
+| `fix/short-name` | Bug fixes |
+| `docs/short-name` | Documentation only |
+
+Nobody pushes directly to `main` or `develop`. GitHub blocks it, and every change arrives through a pull request.
+
+### Commit messages
+
+`type(area): what changed (US-x.y)`, where `type` is one of `feat`, `fix`, `test`, `docs`, `refactor` or `chore`. For example:
+
+```
+feat(customers): search by phone or name (US-2.2)
+```
+
+### Flow of a card
+
+1. **Product Backlog → Sprint Backlog** at sprint planning.
+2. **Sprint Backlog → In Progress.** Create the card's branch from the latest `develop`, and add the Definition of Done checklist to the card. Each person has at most 2 cards in progress.
+3. Commit in small steps, with the tests for the card's acceptance criteria.
+4. Open a pull request into `develop`, titled `US-x.y: <story title>`, and fill in the template. Put the PR link on the card, and move the card to **In Review**.
+5. When the checks pass and the PR is reviewed, merge it, tick the Definition of Done, and move the card to **Done**.
+
+An acceptance criterion is ticked only when it is built **and** tested.
+
+### Definition of Done
+
+- Meets every acceptance criterion
+- Automated tests for the acceptance criteria pass, locally and in CI
+- Merged into `develop` through a pull request
+- Screens checked at desktop width and phone width (375 px), with no errors in the browser console
+- No known critical bugs
+- No secrets or personal data committed
+- Runs from a fresh clone by following this README
+- Every SQL query added or changed is listed in `docs/sql-queries.md`, with its purpose and CRUD type
+- Every screen added or changed is described in `docs/screens.md`
+- Card in Done with the PR link
 
 ## Changes from the report draft
 
