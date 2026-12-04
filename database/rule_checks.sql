@@ -159,7 +159,15 @@ SELECT rule, result FROM (VALUES
      pg_temp.must_equal((SELECT COALESCE(string_agg(conname, ', '), 'none') FROM pg_constraint
                          WHERE connamespace = 'public'::regnamespace
                            AND contype IN ('p', 'f', 'u', 'c')
-                           AND conname ~ '(_pkey|_fkey|_key|_check|_excl)$'), 'none'))
+                           AND conname ~ '(_pkey|_fkey|_key|_check|_excl)$'), 'none')),
+(38, 'A worker''s phone number must be unique',
+     pg_temp.must_fail($q$ INSERT INTO worker (name, phone, role) VALUES ('Tariq', '03015550101', 'cutter') $q$)),
+(39, 'An order''s price can''t be negative',
+     pg_temp.must_fail($q$ UPDATE orders SET total_price = -1 WHERE order_id = 5 $q$)),
+(40, 'A garment''s status comes from a fixed list',
+     pg_temp.must_fail($q$ UPDATE garment SET status = 'lost' WHERE garment_id = 6 $q$)),
+(41, 'A payment status comes from a fixed list',
+     pg_temp.must_fail($q$ UPDATE orders SET payment_status = 'free' WHERE order_id = 5 $q$))
 
 ) AS checks(n, rule, result)
 ORDER BY n;
