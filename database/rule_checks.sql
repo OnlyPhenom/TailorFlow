@@ -16,6 +16,9 @@
 --    order 4  Usman Tariq, cutting          order 10 Bilal Ahmad, booked (1 garment)
 --    garment 6 = order 3, being stitched    garment 9 = order 5, not started, Collar: None
 --    garment 21 = only garment of order 10  fabric 1 = belongs to order 1
+--    garment 1 = order 1 (delivered), Collar: Band
+--    garment 20 = only garment of order 9 (cancelled)
+--    fabric 8 = belongs to order 5 (open), used by garments 9 and 11
 --    customer 1 = Bilal Ahmed, a main account (a family member is added
 --                 to it below, for the account checks)
 -- =====================================================================
@@ -32,6 +35,37 @@ BEGIN
         RETURN 'PASS  refused: ' || SQLERRM;
     END;
     RETURN 'FAIL  the database allowed it';
+END;
+$$;
+
+-- Like must_fail, but only PASS if the database refused for the expected
+-- reason: its message must contain p_reason. Used where the statement would
+-- also break another rule, so a refusal alone wouldn't prove this one.
+CREATE FUNCTION pg_temp.must_fail_with(p_sql TEXT, p_reason TEXT) RETURNS TEXT LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        EXECUTE p_sql;
+    EXCEPTION WHEN OTHERS THEN
+        IF strpos(SQLERRM, p_reason) > 0 THEN
+            RETURN 'PASS  refused: ' || SQLERRM;
+        END IF;
+        RETURN 'FAIL  refused for another reason: ' || SQLERRM;
+    END;
+    RETURN 'FAIL  the database allowed it';
+END;
+$$;
+
+-- Runs a statement that should be allowed, then undoes it so the other
+-- checks still see the sample data. PASS if it ran, FAIL if it was refused.
+CREATE FUNCTION pg_temp.must_work(p_sql TEXT) RETURNS TEXT LANGUAGE plpgsql AS $$
+BEGIN
+    BEGIN
+        EXECUTE p_sql;
+        RAISE EXCEPTION USING ERRCODE = 'U0001', MESSAGE = 'undo';
+    EXCEPTION
+        WHEN SQLSTATE 'U0001' THEN RETURN 'PASS  allowed (and undone)';
+        WHEN OTHERS THEN RETURN 'FAIL  refused: ' || SQLERRM;
+    END;
 END;
 $$;
 
@@ -167,7 +201,33 @@ SELECT rule, result FROM (VALUES
 (40, 'A garment''s status comes from a fixed list',
      pg_temp.must_fail($q$ UPDATE garment SET status = 'lost' WHERE garment_id = 6 $q$)),
 (41, 'A payment status comes from a fixed list',
-     pg_temp.must_fail($q$ UPDATE orders SET payment_status = 'free' WHERE order_id = 5 $q$))
+     pg_temp.must_fail($q$ UPDATE orders SET payment_status = 'free' WHERE order_id = 5 $q$)),
+
+-- Business rules enforced by triggers (US-1.2) -------------------------
+(42, 'A fabric can''t be moved to another order',
+     pg_temp.must_fail($q$ UPDATE fabric SET order_id = 3 WHERE fabric_id = 8 $q$)),
+(43, 'A fabric can''t be added to a delivered order',
+     pg_temp.must_fail($q$ INSERT INTO fabric (order_id, fabric_type, color) VALUES (1, 'Lawn', 'Blue') $q$)),
+(44, 'A fabric of a delivered order can''t be changed',
+     pg_temp.must_fail($q$ UPDATE fabric SET color = 'Red' WHERE fabric_id = 1 $q$)),
+(45, 'A fabric of an open order can still be corrected',
+     pg_temp.must_work($q$ UPDATE fabric SET color = 'Off-white' WHERE fabric_id = 8 $q$)),
+(46, 'Options of a delivered order''s garment can''t be removed',
+     pg_temp.must_fail($q$ DELETE FROM garment_customization WHERE garment_id = 1 $q$)),
+(47, 'Options of a delivered order''s garment can''t be swapped',
+     pg_temp.must_fail($q$ UPDATE garment_customization SET option_id = 10
+                           WHERE garment_id = 1 AND option_id = 11 $q$)),
+(48, 'Options can''t be added to a cancelled order''s garment',
+     pg_temp.must_fail_with($q$ INSERT INTO garment_customization (garment_id, option_id) VALUES (20, 15) $q$,
+                            'is cancelled')),
+(49, 'An option can be swapped for another of the same category (Collar: None to Band)',
+     pg_temp.must_work($q$ UPDATE garment_customization SET option_id = 11
+                           WHERE garment_id = 9 AND option_id = 9 $q$)),
+(50, 'Every order''s number_of_garments matches its real garment count',
+     pg_temp.must_equal((SELECT count(*)::TEXT FROM orders o
+                         WHERE o.number_of_garments <> (SELECT count(*) FROM garment g
+                                                        JOIN fabric f ON f.fabric_id = g.fabric_id
+                                                        WHERE f.order_id = o.order_id)), '0'))
 
 ) AS checks(n, rule, result)
 ORDER BY n;
