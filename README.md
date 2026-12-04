@@ -118,7 +118,7 @@ To run the same database checks on your own computer, open **Git Bash** in the p
 PSQL="/c/Program Files/PostgreSQL/18/bin/psql.exe" PGHOST=localhost PGUSER=postgres PGPASSWORD=your-password PGDATABASE=tailorflow bash scripts/check-database.sh
 ```
 
-The last line should say `52 of 52 checks passed`.
+The last line should say `61 of 61 checks passed`.
 
 ## How we work
 
