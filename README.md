@@ -24,12 +24,19 @@ database/
   rule_checks.sql    Tries to break each business rule; every row should say PASS
 docs/
   product-backlog.md User stories, acceptance criteria, Definition of Done and design decisions
+  sql-queries.md     Every SQL query the app runs, with its purpose and CRUD type
 scripts/
   check-database.sh  Builds the database and fails if any rule check fails (used by CI)
 .github/
   pull_request_template.md  The checklist every pull request fills in
   workflows/ci.yml   Automated checks that run on every pull request
-server/              Express API (not added yet)
+server/
+  src/app.js         Builds the Express app: middleware, routes, error handling
+  src/index.js       Starts the API on a port
+  src/db.js          PostgreSQL connection pool and transaction helper
+  src/errors.js      Turns database errors into plain-language replies
+  src/validate.js    Input checks (phone, dates, ids, allowed values)
+  test/              API tests; they run against a separate tailorflow_test database
 client/              React web app (not added yet)
 ```
 
@@ -59,9 +66,51 @@ PostgreSQL's `psql` is in `C:\Program Files\PostgreSQL\18\bin` on Windows; chang
 
 Running step 2 again resets the database to the sample data. The sample dates are relative to today, so the "upcoming deliveries" list always has entries.
 
+## Run the API
+
+You need Node.js 22 or newer.
+
+1. Install the packages once, in a terminal in the project folder:
+
+   ```powershell
+   cd server
+   npm install
+   ```
+
+2. Copy `server/.env.example` to `server/.env` and set `PGPASSWORD` to your PostgreSQL password. Git ignores `.env`, so the password stays on your computer.
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+3. Start the API. It restarts by itself whenever you save a file:
+
+   ```powershell
+   npm run dev
+   ```
+
+   Open <http://localhost:5000/api/health> in a browser. It should show `"ok": true`, the database name and today's date. If PostgreSQL isn't running, or the password in `.env` is wrong, it answers with a 503 error saying it can't reach the database.
+
+4. Run the API tests, in a second terminal inside `server`:
+
+   ```powershell
+   npm test
+   ```
+
+   The tests never touch your `tailorflow` database. They use a separate `tailorflow_test` database, which `npm test` creates the first time and rebuilds from `tailorflow.sql` before every run. The login details come from `server/.env`.
+
+Every API reply is JSON. Errors come back as `{ "error": "message" }`:
+
+| Status | Meaning |
+| ------ | ------- |
+| 400 | Something in the request is missing or has the wrong format |
+| 404 | The route or the record doesn't exist |
+| 409 | A business rule was broken; the message is the one written in the trigger |
+| 503 | The API can't reach the database |
+
 ## Automated checks (CI)
 
-GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and on every push to `develop` and `main`. It starts a fresh PostgreSQL 18, builds the database from `tailorflow.sql`, and runs every business-rule check in `rule_checks.sql`. The run fails if any check fails. Once the API and web app exist, it runs their tests too. A pull request can only be merged when this check passes.
+GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and on every push to `develop` and `main`. It starts a fresh PostgreSQL 18, builds the database from `tailorflow.sql`, and runs every business-rule check in `rule_checks.sql`. The run fails if any check fails. It then runs the API tests, and the web app tests once the web app exists. A pull request can only be merged when this check passes.
 
 To run the same database checks on your own computer, open **Git Bash** in the project folder and run the command below. It rebuilds the `tailorflow` database from scratch, so it erases anything you entered there. Replace `your-password` with your PostgreSQL password; it is only used for this command and isn't saved anywhere.
 

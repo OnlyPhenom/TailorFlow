@@ -1,0 +1,94 @@
+// Small helpers that check request input before it reaches the database.
+// They throw an HttpError with a message the app can show as it is.
+// The database checks the same rules again with constraints and triggers.
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export const badRequest = (message) => new HttpError(400, message);
+export const notFound = (what) => new HttpError(404, `${what} not found.`);
+
+// Required (or optional) text, trimmed.
+export function text(value, label, { required = true, max } = {}) {
+  const trimmed = value === undefined || value === null ? '' : String(value).trim();
+  if (!trimmed) {
+    if (required) throw badRequest(`${label} is required.`);
+    return null;
+  }
+  if (max && trimmed.length > max) {
+    throw badRequest(`${label} must be at most ${max} characters.`);
+  }
+  return trimmed;
+}
+
+// Accepts 0321-4567890, 0321 4567890 or 03214567890; stores 11 digits.
+export function phone(value, label = 'Phone') {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (!/^03\d{9}$/.test(digits)) {
+    throw badRequest(`${label} must be 11 digits starting with 03, like 0321-4567890.`);
+  }
+  return digits;
+}
+
+export function id(value, label = 'Id') {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number <= 0) {
+    throw badRequest(`${label} must be a positive whole number.`);
+  }
+  return number;
+}
+
+export function optionalId(value, label) {
+  if (value === undefined || value === null || value === '') return null;
+  return id(value, label);
+}
+
+export function oneOf(value, allowed, label) {
+  if (!allowed.includes(value)) {
+    throw badRequest(`${label} must be one of: ${allowed.join(', ')}.`);
+  }
+  return value;
+}
+
+// 'YYYY-MM-DD'
+export function date(value, label, { required = true } = {}) {
+  if (value === undefined || value === null || value === '') {
+    if (required) throw badRequest(`${label} is required.`);
+    return null;
+  }
+  const valid =
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+  if (!valid) throw badRequest(`${label} must be a date like 2026-12-10.`);
+  return value;
+}
+
+export function money(value, label) {
+  const number = Number(value);
+  if (value === '' || value === null || value === undefined || !Number.isFinite(number) || number < 0) {
+    throw badRequest(`${label} must be zero or more.`);
+  }
+  return Math.round(number * 100) / 100;
+}
+
+export function boolean(value, label) {
+  if (typeof value !== 'boolean') throw badRequest(`${label} must be true or false.`);
+  return value;
+}
+
+export function list(value, label) {
+  if (!Array.isArray(value)) throw badRequest(`${label} must be a list.`);
+  return value;
+}
+
+export const ORDER_TYPES = ['new', 'alteration'];
+export const PAYMENT_STATUSES = ['unpaid', 'advance', 'paid'];
+export const ORDER_STATUSES = ['booked', 'cutting', 'stitching', 'ready', 'delivered', 'cancelled'];
+export const GARMENT_STATUSES = ['not_started', 'cutting', 'stitching', 'completed'];
+export const WORKER_ROLES = ['cutter', 'stitcher', 'embroiderer', 'finisher'];
+export const UNITS = ['in', 'cm'];
