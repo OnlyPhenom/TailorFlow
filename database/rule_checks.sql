@@ -22,6 +22,33 @@
 --    fabric 8 = belongs to order 5 (open), used by garments 9 and 11
 --    customer 1 = Bilal Ahmed, a main account with two family members
 --                 (sub accounts): Zain Ahmed and Owais Ahmed
+--
+--  Which checks prove which acceptance criterion (docs/product-backlog.md):
+--
+--  US-1.1 Tables, keys and constraints
+--    Script creates everything, can be re-run   scripts/check-database.sh builds it twice
+--    Tables match the final ERD                 checked against the ERD in US-9.3
+--    Every PK, FK, UNIQUE and CHECK is named    37
+--    Every table is in 3NF                      36 (garment); table by table in US-9.4
+--    Garment reaches its order via its fabric   20, 36, 42
+--    Worker phone unique; main/sub accounts     1, 2, 31, 32, 33, 34, 38
+--    Dates, price, values, fixed status lists   4, 23, 24, 39, 40, 41, 68, 69
+--    Garment type names unique, any capitals    35
+--  US-1.2 Business rules enforced by triggers
+--    Order status follows its garments          8, 25, 26
+--    Cancel only before cutting                 5
+--    Deliver only when ready and paid           6, 7
+--    Remove a garment only if not started,
+--      never the last one                       15, 16
+--    One worker, available, needed to start     18, 19
+--    Fabric in one order, garment uses its own  20, 42
+--    Alteration of own delivered order          12, 13, 14
+--    Delivered and cancelled orders locked      9, 17, 43, 44, 46, 47, 48, 51, 52
+--    number_of_garments matches the real count  27, 50
+--    Options fit the type, one per category     21, 22, 49
+--  US-1.3 Stored procedures
+--    sp_create_order: all or nothing            10, 11, and server/test/procedures.test.js
+--    sp_record_measurements: blanks skipped     23, 24, and server/test/procedures.test.js
 -- =====================================================================
 
 BEGIN;
@@ -316,7 +343,14 @@ SELECT rule, result FROM (VALUES
                          FROM vw_upcoming_orders), '1 overdue, 5 due within a week')),
 (67, 'Sample phone numbers are all dummies (0300-00001xx customers, 0300-00002xx workers)',
      pg_temp.must_equal((SELECT (SELECT count(*) FROM customer WHERE phone !~ '^030000001[0-9]{2}$')
-                              + (SELECT count(*) FROM worker   WHERE phone !~ '^030000002[0-9]{2}$'))::TEXT, '0'))
+                              + (SELECT count(*) FROM worker   WHERE phone !~ '^030000002[0-9]{2}$'))::TEXT, '0')),
+
+-- Remaining fixed lists (US-1.6) ---------------------------------------
+(68, 'An order''s status comes from a fixed list',
+     pg_temp.must_fail($q$ UPDATE orders SET status = 'lost' WHERE order_id = 5 $q$)),
+(69, 'An order''s type comes from a fixed list (new or alteration)',
+     pg_temp.must_fail_with($q$ INSERT INTO orders (customer_id, order_type, delivery_date)
+                                VALUES (4, 'repair', CURRENT_DATE + 3) $q$, 'chk_orders_type'))
 
 ) AS checks(n, rule, result)
 ORDER BY n;

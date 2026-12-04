@@ -110,7 +110,7 @@ Every API reply is JSON. Errors come back as `{ "error": "message" }`:
 
 ## Automated checks (CI)
 
-GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and on every push to `develop` and `main`. It starts a fresh PostgreSQL 18, builds the database from `tailorflow.sql`, and runs every business-rule check in `rule_checks.sql`. The run fails if any check fails. It then runs the API tests, and the web app tests once the web app exists. A pull request can only be merged when this check passes.
+GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and on every push to `develop` and `main`. It starts a fresh PostgreSQL 18 and builds the database from `tailorflow.sql` twice, to prove the script can be run again. It then runs every business-rule check in `rule_checks.sql`, and confirms the checks left the data unchanged. The run fails if any of this goes wrong. It then runs the API tests, and the web app tests once the web app exists. A pull request can only be merged when this check passes.
 
 To run the same database checks on your own computer, open **Git Bash** in the project folder and run the command below. It rebuilds the `tailorflow` database from scratch, so it erases anything you entered there. Replace `your-password` with your PostgreSQL password; it is only used for this command and isn't saved anywhere.
 
@@ -118,7 +118,7 @@ To run the same database checks on your own computer, open **Git Bash** in the p
 PSQL="/c/Program Files/PostgreSQL/18/bin/psql.exe" PGHOST=localhost PGUSER=postgres PGPASSWORD=your-password PGDATABASE=tailorflow bash scripts/check-database.sh
 ```
 
-The last line should say `67 of 67 checks passed`.
+The last line should say `69 of 69 checks passed`.
 
 ## How we work
 
