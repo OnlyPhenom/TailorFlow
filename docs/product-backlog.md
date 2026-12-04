@@ -45,8 +45,8 @@ Every line of the brief has at least one card.
 
 | List | What goes here |
 | --- | --- |
-| **Product Backlog** | Every story not yet planned into a sprint |
-| **Sprint Backlog** | Stories picked for the current sprint |
+| **Product Backlog** | Every story not picked yet |
+| **Up Next** | Stories picked to do next, in the order of section 6 |
 | **In Progress** | Work has started and the branch exists. **Max 2 cards per person.** |
 | **In Review** | PR is open, CI is running or being reviewed |
 | **Done** | PR merged and every Definition of Done item ticked |
@@ -89,8 +89,8 @@ A card moves the same day its state changes.
 
 ### Flow of one card
 
-1. Product Backlog → Sprint Backlog at sprint planning.
-2. Sprint Backlog → In Progress: create `feature/US-x.y-name` from the latest `develop`.
+1. Product Backlog → Up Next when we pick the card.
+2. Up Next → In Progress: create `feature/US-x.y-name` from the latest `develop`.
 3. Commit in small steps: `type(area): what changed (US-x.y)`.
 4. Open a PR into `develop`, titled `US-x.y: <story title>`, with the card link. Move the card to In Review.
 5. CI passes and the PR is reviewed → merge. Add the PR link to the card, tick the DoD, move it to Done.
@@ -114,11 +114,11 @@ From the working rules, with two changes and two additions (decisions D7 and D8)
 
 ## 5. Decisions
 
-All nine were approved on 2026-12-04. The chosen option is in the middle column.
+All fourteen were approved on 2026-12-04. The chosen option is in the middle column.
 
 | # | Decision | Chosen, and why | Alternative not chosen |
 | --- | --- | --- | --- |
-| D1 | **The brief allows 6–8 entities; the report lists 10** | Keep all 10 tables, but model **8 entities** in the ERD. *Measurement* becomes a relationship with attributes (value, unit, date) between Customer and GarmentMeasurement, and *GarmentCustomization* becomes the many-to-many link between Garment and CustomizationOption. This follows the brief without losing any data. | Merge or drop tables. This would lose features from the interview. |
+| D1 | **The brief asks for 6–8 entities; the report lists 10 tables.** The 6–8 is a minimum, not a cap (confirmed on 2026-12-04). | Keep all 10 tables, and model **8 entities** in the ERD. *Measurement* is a relationship with attributes (value, unit, date) between Customer and GarmentMeasurement, and *GarmentCustomization* is the many-to-many link between Garment and CustomizationOption. Both are relationships rather than things in their own right, so this is the correct ER model, and no data is lost. | Draw all 10 tables as entities, or merge or drop tables (this would lose features from the interview). |
 | D2 | Report: a garment has **one or many** design options | Change it to **zero or many**. A plain garment with no special options is normal. | Force at least one option per garment. |
 | D3 | Report: "can't finish an order until payment status is updated" | It means the payment status must be **paid** before delivery. | Allow delivery with an advance paid. |
 | D4 | What happens to old measurements when they're updated | **Keep history.** A new value gets a new row with its date, and screens show the latest one. `date_recorded` in the report only makes sense this way. | Overwrite old values. |
@@ -127,10 +127,17 @@ All nine were approved on 2026-12-04. The chosen option is in the middle column.
 | D7 | DoD "Deployed and working" | Replace it with "Runs from a fresh clone by following the README". | Host the app online (not required by the brief). |
 | D8 | Two extra DoD items (the SQL and screen docs) | Add them. They make report section 7 a copy-and-tidy job, and the brief asks for *all* SQL queries. | Write section 7 at the end from memory. |
 | D9 | Owners. The brief says work must be divided equally and contribution is marked individually. | **Ahmad:** Epics 0, 1, 6, 7. **Ibrahim:** Epics 2, 3, 4, 5, 8. **Report:** split by section (US-9.x). Until Ibrahim joins, his cards stay unassigned in the backlog. | Assign as you go. |
+| D10 | Which clothes the app is for | **Gents tailoring only.** The sample garment types and customers are gents, and one design option per category fits gents wear. Ladies garments are under "Won't do". | Gents and ladies. |
+| D11 | A family that shares one phone number | **Main account + sub accounts.** A customer is either a *main account*, which holds the phone (unique) and the address, or a *sub account*: a family member linked to one main account, using its phone and address. One level only: a sub account has no sub accounts of its own. Each person has their own measurements and **their own orders (one order per person)**. Customer refers to itself (`main_account_id`), so there is no new entity. `customer_id` stays the primary key; the phone is only how the tailor finds the family. Worker phones stay unique. | Customer unique by phone and name (no family grouping, address typed for each person); one order for the whole family (every order rule would also have to check family membership); one phone per person (families can't be recorded). |
+| D12 | `garment` stored both `order_id` and `fabric_id`, but the fabric already fixes the order (`fabric_id → order_id`), so the table wasn't in 3NF | **Drop `garment.order_id`.** A garment reaches its order through its fabric: Order 1–N Fabric 1–N Garment. | Keep the column as deliberate redundancy and defend it in the report. |
+| D13 | US-1.3 asked for the API to call the procedures with `CALL`, but those routes are built later | **Move that criterion to US-4.1 and US-6.1**, the stories that build those routes. US-1.3 can close in the Foundation phase. | Keep US-1.3 open until the Orders phase. |
+| D14 | How the work is scheduled | **One continuous run to the deadline, with no sprints.** The work is ordered in four phases (section 6), and each card is picked when the one before it is done. There are no sprint planning, review or retrospective meetings. | Four time-boxed sprints. |
 
-## 6. Sprints (scope only; dates are set at sprint planning)
+## 6. Order of work
 
-| Sprint | Goal | Cards |
+One continuous run to the deadline (decision D14). Phases set the order in which cards are picked; they are not time boxes.
+
+| Phase | Goal | Cards |
 | --- | --- | --- |
 | 1. Foundation | Workflow, CI and a database that meets the brief | US-0.1 to 0.3, US-1.1 to 1.6, US-9.3, US-9.4 (draft) |
 | 2. People and setup | Shell, customers, measurements, garment types, workers | US-0.4, Epics 2, 3, 4, 5 |
@@ -188,7 +195,9 @@ As the tailor, I want customers, workers, garment types, measurements, orders, f
 - [ ] Tables match the final ERD (decision D1)
 - [ ] Every primary key, foreign key, UNIQUE and CHECK constraint has a name, so the report can list it
 - [ ] Every table is in 3NF (checked table by table in US-9.4)
-- [ ] Phone numbers are unique for customers and for workers; delivery date ≥ order date; price ≥ 0; measurement value > 0; statuses come from fixed lists
+- [ ] A garment reaches its order through its fabric; `garment` has no `order_id` (decision D12)
+- [ ] A worker's phone is unique. A customer is a main account with a unique phone and an address, or a sub account linked to one main account, with no phone or address of its own; sub accounts go one level only (decision D11)
+- [ ] Delivery date ≥ order date; price ≥ 0; measurement value > 0; statuses come from fixed lists
 - [ ] Garment type names are unique regardless of capital letters (today "Abaya" and "abaya" can both exist)
 
 **US-1.2: Business rules enforced by triggers**
@@ -210,7 +219,8 @@ As the tailor, I want an order saved together with its fabrics, garments and opt
 *Brief: 3 (stored procedures). Report rule: "an order is not added until all necessary details are entered".*
 - [ ] `sp_create_order` saves the order, fabrics, garments and options in one transaction; any error saves nothing
 - [ ] `sp_record_measurements` saves a set of measurements in one call, skipping blank values
-- [ ] The API calls both with `CALL`
+
+The API calling both with `CALL` is checked in US-4.1 and US-6.1 (decision D13).
 
 **US-1.4: Views**
 As the tailor, I want ready-made lists for upcoming deliveries, latest measurements and garment details so that screens can load them with simple queries.
@@ -222,7 +232,7 @@ As the tailor, I want ready-made lists for upcoming deliveries, latest measureme
 **US-1.5: Sample data**
 As the team, we want realistic sample data at every stage so that we can test and demo every screen.
 *Report §5 (sample data used to test).*
-- [ ] At least 8 customers, 5 workers (one unavailable), and 5 garment types with fields and options
+- [ ] At least 8 customers, including one main account with two sub accounts (family members), 5 workers (one unavailable), and 5 gents garment types with fields and options (decisions D10, D11)
 - [ ] At least one order at every status, plus one alteration and one cancelled order
 - [ ] Dates are relative to today, so "upcoming" and "overdue" always have entries
 - [ ] Only invented names and phone numbers; no real people
@@ -240,7 +250,8 @@ As the team, we want a script that tries to break every rule so that we can prov
 As the tailor, I want to register a customer with name, phone and address so that I can take their measurements and orders.
 - [ ] Name, phone and address are required, and the form says which one is missing
 - [ ] The phone is accepted as `03214567890` or `0321-4567890`, stored as 11 digits and shown as `0321-4567890`
-- [ ] A duplicate phone is refused with "A customer with this phone number already exists", plus a link to that customer
+- [ ] A duplicate phone is refused with "A customer with this phone number already exists", plus a link to that customer, where a family member can be added instead
+- [ ] A family member is added as a sub account of an existing customer: only the name is required, and they use the main account's phone and address (decision D11)
 - [ ] The registration date is set automatically
 - [ ] Clicking Save twice creates only one customer
 - [ ] After saving, the new customer's profile opens
@@ -250,12 +261,14 @@ As the tailor, I want to find a customer by phone number or name so that I can p
 *Report research: competitors search by name only.*
 - [ ] One search box: digits search phone numbers (partial match), and letters search names (partial match, capitals ignored)
 - [ ] Each result shows the name, phone and number of orders
+- [ ] A phone search shows the main account with its sub accounts under it (decision D11)
 - [ ] With no match, it shows "No customer found" and a "Register new customer" button, filled in with what was typed
 - [ ] An empty search lists every customer
 
 **US-2.3: Customer profile** (Read)
 As the tailor, I want a customer's details, latest measurements and orders on one page so that everything about them is in one place.
 - [ ] Shows the name, phone, address and registration date
+- [ ] A main account lists its sub accounts, and a sub account links back to its main account (decision D11)
 - [ ] Orders newest first, each with status, delivery date and payment
 - [ ] Latest measurements grouped by garment type, each with its date
 - [ ] Buttons: Edit, Record measurements, New order
@@ -293,6 +306,7 @@ As the tailor, I want to record a customer's measurements for one garment type, 
 - [ ] Each value has its own unit (inches or cm); the default is inches
 - [ ] Blank fields are skipped, and values must be greater than 0
 - [ ] Values are saved with today's date, and the profile shows them straight away
+- [ ] Saved in one call to `sp_record_measurements`, using `CALL` (moved from US-1.3, decision D13)
 
 **US-4.2: Update measurements** (Create, Read)
 As the tailor, I want to update measurements when they change, keeping the older values, so that new orders use the latest numbers.
@@ -332,12 +346,13 @@ As the tailor, I want to see a worker's current garments, edit their details and
 As the tailor, I want to create an order with the customer's fabrics and the garments to make, with a fabric and design options for each garment, so that every detail is recorded at booking.
 *Brief: stored procedure. Report rules: a fabric is tagged to one order; an order isn't added until complete.*
 - [ ] Starts from the customer profile (customer filled in) or from Orders → New order (find the customer by phone or name)
+- [ ] The order is for one person, a main account or a sub account; family members each get their own order (decision D11)
 - [ ] At least one fabric (type and colour) and at least one garment, and every fabric is used by at least one garment
 - [ ] Each garment has a type, a fabric from this order, any options (at most one per category), and optional notes
 - [ ] Shows the customer's latest measurements for the chosen types, with a warning if none are recorded
 - [ ] The order date defaults to today; the delivery date is required and can't be before the order date
 - [ ] The tailor types the price (≥ 0) and picks the payment status: unpaid, advance or paid
-- [ ] Saved in one step through `sp_create_order`: on any error, nothing is saved and the message is shown. Clicking twice creates one order.
+- [ ] Saved in one step through `sp_create_order`, using `CALL` (moved from US-1.3, decision D13): on any error, nothing is saved and the message is shown. Clicking twice creates one order.
 - [ ] The new order opens with status *booked*
 
 **US-6.2: Create an alteration order** (Create)
@@ -498,5 +513,6 @@ These are recorded so they aren't added by accident. Any of them can come back a
 - **Automatic pricing.** The interview showed the price is at the tailor's discretion.
 - **Hosting online.** The brief asks for a ZIP that runs locally.
 - **Analytics dashboards.** The research found them clutter.
+- **Ladies garments.** TailorFlow is for gents tailoring (decision D10).
 - **A mobile app or customer-facing app.** The web app was chosen on 2026-11-28.
 - **SMS or notifications, and fabric stock.** Out of scope for the brief.

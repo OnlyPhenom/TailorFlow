@@ -128,7 +128,7 @@ The work is planned as user stories (`US-x.y`) on our Trello board, which only t
 
 | Branch | What it is for |
 | ------ | -------------- |
-| `main` | Stable, demo-ready code. It only receives `develop`, through a pull request, at the end of a sprint or before a demo. |
+| `main` | Stable, demo-ready code. It only receives `develop`, through a pull request, at the end of a phase or before a demo. |
 | `develop` | Where finished stories come together. Every story's pull request goes here. |
 | `feature/US-x.y-short-name` | New features, one per card |
 | `chore/US-x.y-short-name` | Setup work, such as tooling or CI |
@@ -147,8 +147,8 @@ feat(customers): search by phone or name (US-2.2)
 
 ### Flow of a card
 
-1. **Product Backlog → Sprint Backlog** at sprint planning.
-2. **Sprint Backlog → In Progress.** Create the card's branch from the latest `develop`, and add the Definition of Done checklist to the card. Each person has at most 2 cards in progress.
+1. **Product Backlog → Up Next** when we pick the card. We work in one continuous run, phase by phase, with no sprints.
+2. **Up Next → In Progress.** Create the card's branch from the latest `develop`, and add the Definition of Done checklist to the card. Each person has at most 2 cards in progress.
 3. Commit in small steps, with the tests for the card's acceptance criteria.
 4. Open a pull request into `develop`, titled `US-x.y: <story title>`, and fill in the template. Put the PR link on the card, and move the card to **In Review**.
 5. When the checks pass and the PR is reviewed, merge it, tick the Definition of Done, and move the card to **Done**.
