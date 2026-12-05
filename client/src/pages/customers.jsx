@@ -1,5 +1,5 @@
-// Customers: search (US-2.2), registering a customer (US-2.1) and a
-// customer's profile (filled in further by US-2.3).
+// Customers: search (US-2.2), registering a customer (US-2.1), a
+// customer's profile (US-2.3) and editing a customer (US-2.4).
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -167,16 +167,22 @@ function Field({ id, label, error, hint, children }) {
   );
 }
 
-// The reply when the phone is taken: a link to that customer, and the
-// option to add the new person to their family instead.
-function DuplicatePhone({ error }) {
+// The reply when the phone is taken: a link to that customer and, when
+// registering, the option to add the new person to their family instead.
+function DuplicatePhone({ error, editing }) {
   const { customer_id: id, customer_name: name } = error.data;
   return (
     <div className="state state-error" role="alert">
       <p className="state-text">{error.message}</p>
       <p className="state-text">
-        It belongs to <Link to={`/customers/${id}`}>{name}</Link>. If the new person is part of that family,{' '}
-        <Link to={`/customers/new?main=${id}`}>add them as a family member of {name}</Link> instead.
+        It belongs to <Link to={`/customers/${id}`}>{name}</Link>.
+        {!editing && (
+          <>
+            {' '}
+            If the new person is part of that family,{' '}
+            <Link to={`/customers/new?main=${id}`}>add them as a family member of {name}</Link> instead.
+          </>
+        )}
       </p>
     </div>
   );
@@ -211,9 +217,46 @@ export function RegisterCustomerPage() {
   return <RegisterForm main={main.data} />;
 }
 
-function RegisterForm({ main, initial = {} }) {
+function CustomerNotFound({ id }) {
+  return (
+    <>
+      <h1>Customer not found</h1>
+      <EmptyState
+        title={`There is no customer ${id}.`}
+        action={
+          <Link className="button" to="/customers">
+            Go to Customers
+          </Link>
+        }
+      />
+    </>
+  );
+}
+
+// US-2.4: the same form, filled in with the customer's details.
+export function EditCustomerPage() {
+  const { id } = useParams();
+  const { data, error, reload } = useApi(`/customers/${encodeURIComponent(id)}`);
+
+  if (error?.status === 404) return <CustomerNotFound id={id} />;
+  if (error) return <ErrorMessage error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  return <RegisterForm customer={data} />;
+}
+
+// Registers a customer, adds a family member to `main`, or edits `customer`.
+function RegisterForm({ main, customer, initial = {} }) {
   const navigate = useNavigate();
-  const [fields, setFields] = useState({ name: initial.name ?? '', phone: initial.phone ?? '', address: '' });
+  const isFamilyMember = Boolean(main) || Boolean(customer?.main_account_id);
+  const [fields, setFields] = useState(
+    customer
+      ? {
+          name: customer.name,
+          phone: isFamilyMember ? '' : formatPhone(customer.phone),
+          address: isFamilyMember ? '' : customer.address,
+        }
+      : { name: initial.name ?? '', phone: initial.phone ?? '', address: '' },
+  );
   const [errors, setErrors] = useState({});
   const [saveError, setSaveError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -227,7 +270,7 @@ function RegisterForm({ main, initial = {} }) {
     event.preventDefault();
     if (busy.current) return;
 
-    const found = check(fields, Boolean(main));
+    const found = check(fields, isFamilyMember);
     setErrors(found);
     setSaveError(null);
     if (Object.keys(found).length > 0) return;
@@ -235,11 +278,13 @@ function RegisterForm({ main, initial = {} }) {
     busy.current = true;
     setSaving(true);
     try {
-      const body = main
-        ? { main_account_id: main.customer_id, name: fields.name }
+      const details = isFamilyMember
+        ? { name: fields.name }
         : { name: fields.name, phone: fields.phone, address: fields.address };
-      const created = await api('/customers', { method: 'POST', body });
-      navigate(`/customers/${created.customer_id}`);
+      const saved = customer
+        ? await api(`/customers/${customer.customer_id}`, { method: 'PUT', body: details })
+        : await api('/customers', { method: 'POST', body: main ? { main_account_id: main.customer_id, ...details } : details });
+      navigate(`/customers/${saved.customer_id}`);
     } catch (error) {
       setSaveError(error);
       busy.current = false;
@@ -249,7 +294,14 @@ function RegisterForm({ main, initial = {} }) {
 
   return (
     <>
-      <h1>{main ? 'Add a family member' : 'Register customer'}</h1>
+      <h1>{customer ? `Edit ${customer.name}` : main ? 'Add a family member' : 'Register customer'}</h1>
+      {customer?.main_account_id && (
+        <p className="lead">
+          Family member of <Link to={`/customers/${customer.main_account_id}`}>{customer.main_account_name}</Link>. They
+          use {customer.main_account_name}&apos;s phone and address, which are edited on{' '}
+          {customer.main_account_name}&apos;s profile.
+        </p>
+      )}
       {main && (
         <p className="lead">
           Family member of <Link to={`/customers/${main.customer_id}`}>{main.name}</Link>. They use{' '}
@@ -262,7 +314,7 @@ function RegisterForm({ main, initial = {} }) {
             <input {...props} name="name" autoComplete="off" maxLength={100} value={fields.name} onChange={change} />
           )}
         </Field>
-        {!main && (
+        {!isFamilyMember && (
           <>
             <Field id="phone" label="Phone" error={errors.phone} hint="For example 0321-4567890">
               {(props) => (
@@ -286,13 +338,20 @@ function RegisterForm({ main, initial = {} }) {
           </>
         )}
 
-        {saveError?.data?.customer_id ? <DuplicatePhone error={saveError} /> : saveError && <ErrorMessage error={saveError} />}
+        {saveError?.data?.customer_id ? (
+          <DuplicatePhone error={saveError} editing={Boolean(customer)} />
+        ) : (
+          saveError && <ErrorMessage error={saveError} />
+        )}
 
         <div className="form-actions">
           <button type="submit" className="button" disabled={saving}>
             {saving ? 'Saving…' : 'Save'}
           </button>
-          <Link className="button button-secondary" to={main ? `/customers/${main.customer_id}` : '/customers'}>
+          <Link
+            className="button button-secondary"
+            to={customer ? `/customers/${customer.customer_id}` : main ? `/customers/${main.customer_id}` : '/customers'}
+          >
             Cancel
           </Link>
         </div>
@@ -321,21 +380,7 @@ export function CustomerProfilePage() {
   const result = useApi(`/customers/${encodeURIComponent(id)}`);
   const { data, error, reload } = result;
 
-  if (error?.status === 404) {
-    return (
-      <>
-        <h1>Customer not found</h1>
-        <EmptyState
-          title={`There is no customer ${id}.`}
-          action={
-            <Link className="button" to="/customers">
-              Go to Customers
-            </Link>
-          }
-        />
-      </>
-    );
-  }
+  if (error?.status === 404) return <CustomerNotFound id={id} />;
   if (error) return <ErrorMessage error={error} onRetry={reload} />;
   if (!data) return <Loading />;
 

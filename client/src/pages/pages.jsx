@@ -55,23 +55,12 @@ export function GarmentTypesPage() {
 }
 
 // The customer profile's buttons lead here until their stories are built:
-// Edit (US-2.4), Record measurements (US-4.1) and New order (US-6.1).
+// Record measurements (US-4.1) and New order (US-6.1).
 function BackToCustomer({ id }) {
   return (
     <Link className="button" to={id ? `/customers/${encodeURIComponent(id)}` : '/customers'}>
       {id ? 'Back to the customer' : 'Go to Customers'}
     </Link>
-  );
-}
-
-export function EditCustomerPage() {
-  const { id } = useParams();
-  return (
-    <Page title="Edit customer">
-      <EmptyState title="Nothing here yet" action={<BackToCustomer id={id} />}>
-        Editing a customer is still being built.
-      </EmptyState>
-    </Page>
   );
 }
 

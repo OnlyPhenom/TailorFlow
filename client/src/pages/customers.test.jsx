@@ -36,14 +36,16 @@ const ZAIN = {
 };
 
 // A fake API: GET /customers/:id from `customers`, POST /customers answered
-// by `onPost(body)`, searches by `onSearch(q)`. Returns the POST bodies sent
-// and the searches made.
+// by `onPost(body)`, PUT /customers/:id by `onPut(id, body)`, searches by
+// `onSearch(q)`. Returns the POST and PUT bodies sent and the searches made.
 function fakeApi({
   customers = [BILAL, ZAIN],
   onPost = () => json(201, { customer_id: 12 }),
+  onPut = (id) => json(200, { customer_id: id }),
   onSearch = () => json(200, []),
 } = {}) {
   const posts = [];
+  const puts = [];
   const searches = [];
   const fetchMock = mockFetch((url, options) => {
     if (url === '/api/health') return healthy();
@@ -58,10 +60,15 @@ function fakeApi({
       return onPost(body);
     }
     const id = Number(url.match(/^\/api\/customers\/(\d+)$/)?.[1]);
+    if (options.method === 'PUT') {
+      const body = JSON.parse(options.body);
+      puts.push({ id, body });
+      return onPut(id, body);
+    }
     const customer = customers.find((c) => c.customer_id === id);
     return customer ? json(200, customer) : json(404, { error: 'Customer not found.' });
   });
-  return { posts, searches, fetchMock };
+  return { posts, puts, searches, fetchMock };
 }
 
 function renderAt(path) {
@@ -403,18 +410,120 @@ describe('customer profile: family, orders and measurements', () => {
     expect(screen.getByText('No measurements yet.')).toBeInTheDocument();
   });
 
-  it('the buttons open pages that say they are still being built, with a way back', async () => {
+  it('Record measurements and New order open pages that say they are still being built, with a way back', async () => {
     fakeApi({ customers: [BILAL_FULL] });
     renderAt('/customers/4');
-    await userEvent.click(await screen.findByRole('link', { name: 'Edit' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Edit customer' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: 'Back to the customer' }));
     await userEvent.click(await screen.findByRole('link', { name: 'Record measurements' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Record measurements' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Back to the customer' }));
     await userEvent.click(await screen.findByRole('link', { name: 'New order' }));
     expect(screen.getByRole('heading', { level: 1, name: 'New order' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to the customer' })).toHaveAttribute('href', '/customers/4');
+  });
+});
+
+// ---- US-2.4: edit ----------------------------------------------------------
+
+describe('edit a customer', () => {
+  it('Edit opens the form filled in with the customer\'s details', async () => {
+    fakeApi();
+    renderAt('/customers/4');
+    await userEvent.click(await screen.findByRole('link', { name: 'Edit' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Edit Bilal Ahmed' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Bilal Ahmed');
+    expect(screen.getByLabelText('Phone')).toHaveValue('0321-4567890');
+    expect(screen.getByLabelText('Address')).toHaveValue('House 12, Model Town');
+  });
+
+  it('saves the changes and opens the profile, which shows them', async () => {
+    const customers = [BILAL, ZAIN];
+    const { puts } = fakeApi({
+      customers,
+      onPut: (id, body) => {
+        customers[0] = { ...BILAL, name: body.name, phone: body.phone.replace('-', ''), address: body.address };
+        return json(200, { customer_id: id });
+      },
+    });
+    renderAt('/customers/4/edit');
+    const phone = await screen.findByLabelText('Phone');
+    await userEvent.clear(phone);
+    await userEvent.type(phone, '0333-1112223');
+    await userEvent.clear(screen.getByLabelText('Address'));
+    await userEvent.type(screen.getByLabelText('Address'), 'Flat 3, Gulberg');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bilal Ahmed' })).toBeInTheDocument();
+    expect(puts).toEqual([
+      { id: 4, body: { name: 'Bilal Ahmed', phone: '0333-1112223', address: 'Flat 3, Gulberg' } },
+    ]);
+    expect(screen.getByText('0333-1112223')).toBeInTheDocument();
+    expect(screen.getByText('Flat 3, Gulberg')).toBeInTheDocument();
+  });
+
+  it('makes the same checks as registering, and sends nothing until they pass', async () => {
+    const { puts } = fakeApi();
+    renderAt('/customers/4/edit');
+    await userEvent.clear(await screen.findByLabelText('Name'));
+    const phone = screen.getByLabelText('Phone');
+    await userEvent.clear(phone);
+    await userEvent.type(phone, '1234');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByText('Name is required.')).toBeInTheDocument();
+    expect(screen.getByText('Phone must be 11 digits starting with 03, like 0321-4567890.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true');
+    expect(puts).toEqual([]);
+  });
+
+  it('a phone another customer has is refused, with a link to them and no family offer', async () => {
+    fakeApi({
+      onPut: () =>
+        json(409, {
+          error: 'A customer with this phone number already exists.',
+          customer_id: 7,
+          customer_name: 'Hamza Tariq',
+        }),
+    });
+    renderAt('/customers/4/edit');
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('A customer with this phone number already exists.');
+    expect(within(alert).getByRole('link', { name: 'Hamza Tariq' })).toHaveAttribute('href', '/customers/7');
+    expect(within(alert).queryByRole('link', { name: /family member/ })).not.toBeInTheDocument();
+    // Still on the form, with what was typed.
+    expect(screen.getByRole('heading', { level: 1, name: 'Edit Bilal Ahmed' })).toBeInTheDocument();
+  });
+
+  it('Cancel goes back to the profile and changes nothing', async () => {
+    const { puts } = fakeApi();
+    renderAt('/customers/4/edit');
+    await userEvent.type(await screen.findByLabelText('Name'), ' Junior');
+    await userEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bilal Ahmed' })).toBeInTheDocument();
+    expect(puts).toEqual([]);
+  });
+
+  it('a family member has only a Name field, and says where the phone and address are edited', async () => {
+    const { puts } = fakeApi();
+    renderAt('/customers/11/edit');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Edit Zain Ahmed' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Phone')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Address')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Bilal Ahmed' })).toHaveAttribute('href', '/customers/4');
+
+    const name = screen.getByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Zain Bilal');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toEqual([{ id: 11, body: { name: 'Zain Bilal' } }]));
+  });
+
+  it('an unknown customer shows "Customer not found"', async () => {
+    fakeApi();
+    renderAt('/customers/999/edit');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Customer not found' })).toBeInTheDocument();
   });
 });
 
