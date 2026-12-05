@@ -1,5 +1,5 @@
-// US-5.1: the workers list and adding a worker. The API is replaced with
-// fake replies.
+// US-5.1 and US-5.2: searching the workers list and adding a worker. The
+// API is replaced with fake replies.
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -9,13 +9,33 @@ import { describe, expect, it } from 'vitest';
 import { App } from '../App.jsx';
 import { healthy, json, mockFetch } from '../test/fetch.js';
 
-const RASHID = { worker_id: 1, name: 'Rashid', phone: '03000000201', role: 'stitcher', available: true };
-const NADEEM = { worker_id: 3, name: 'Nadeem', phone: '03000000203', role: 'embroiderer', available: false };
+const RASHID = {
+  worker_id: 1,
+  name: 'Rashid',
+  phone: '03000000201',
+  role: 'stitcher',
+  available: true,
+  current_garments: 1,
+};
+const NADEEM = {
+  worker_id: 3,
+  name: 'Nadeem',
+  phone: '03000000203',
+  role: 'embroiderer',
+  available: false,
+  current_garments: 0,
+};
+const IMRAN = { worker_id: 2, name: 'Imran', phone: '03000000202', role: 'cutter', available: true, current_garments: 3 };
 
-// A fake API: GET /workers answers `list`, POST /workers is answered by
-// `onPost(body)`. Returns the POST bodies sent.
-function fakeApi({ list = [NADEEM, RASHID], onPost = () => json(201, { worker_id: 6 }) } = {}) {
+// A fake API: GET /workers (with any search) is answered by `onGet(url)`,
+// POST /workers by `onPost(body)`. Returns the searches and POST bodies sent.
+function fakeApi({
+  list = [NADEEM, RASHID],
+  onGet = () => json(200, list),
+  onPost = () => json(201, { worker_id: 6 }),
+} = {}) {
   const posts = [];
+  const searches = [];
   mockFetch((url, options) => {
     if (url === '/api/health') return healthy();
     if (url === '/api/workers' && options.method === 'POST') {
@@ -23,10 +43,13 @@ function fakeApi({ list = [NADEEM, RASHID], onPost = () => json(201, { worker_id
       posts.push(body);
       return onPost(body);
     }
-    if (url === '/api/workers') return json(200, list);
+    if (url === '/api/workers' || url.startsWith('/api/workers?')) {
+      searches.push(url);
+      return onGet(url);
+    }
     return json(404, { error: 'Not found.' });
   });
-  return { posts };
+  return { posts, searches };
 }
 
 function renderAt(path) {
@@ -45,15 +68,22 @@ async function fillIn({ name, phone, role }) {
 
 const save = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
+const rowsShown = async () =>
+  within(await screen.findByRole('list', { name: 'Workers' }))
+    .getAllByRole('listitem')
+    .map((li) => li.textContent);
+
 describe('workers list', () => {
-  it('lists every worker with phone, role and whether they are unavailable', async () => {
-    fakeApi();
+  it('lists every worker with phone, role, current garments and whether they are unavailable', async () => {
+    const { searches } = fakeApi({ list: [IMRAN, NADEEM, RASHID] });
     renderAt('/workers');
-    const list = await screen.findByRole('list', { name: 'All workers' });
-    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Nadeem0300-0000203EmbroidererUnavailable',
-      'Rashid0300-0000201Stitcher',
+    expect(await rowsShown()).toEqual([
+      'Imran0300-0000202CutterWorking on 3 garments',
+      'Nadeem0300-0000203EmbroidererNo current garmentsUnavailable',
+      'Rashid0300-0000201StitcherWorking on 1 garment',
     ]);
+    expect(screen.getByRole('status')).toHaveTextContent('3 workers');
+    expect(searches).toEqual(['/api/workers']);
     expect(screen.getByRole('link', { name: '+ Add worker' })).toHaveAttribute('href', '/workers/new');
   });
 
@@ -61,6 +91,93 @@ describe('workers list', () => {
     fakeApi({ list: [] });
     renderAt('/workers');
     expect(await screen.findByText('No workers yet')).toBeInTheDocument();
+  });
+});
+
+describe('search workers', () => {
+  it('one box searches by name or phone; the words typed are sent as they are', async () => {
+    const { searches } = fakeApi({ onGet: (url) => json(200, url.includes('q=') ? [RASHID] : [NADEEM, RASHID]) });
+    renderAt('/workers');
+    expect(screen.getByLabelText('Name or phone number')).toHaveAttribute('type', 'search');
+    await rowsShown();
+
+    await userEvent.type(screen.getByLabelText('Name or phone number'), '  ras ');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('1 worker found'));
+    expect(await rowsShown()).toEqual(['Rashid0300-0000201StitcherWorking on 1 garment']);
+
+    await userEvent.clear(screen.getByLabelText('Name or phone number'));
+    await userEvent.type(screen.getByLabelText('Name or phone number'), '0300-0000 201{Enter}');
+    await waitFor(() => expect(searches).toHaveLength(3));
+    expect(searches).toEqual(['/api/workers', '/api/workers?q=ras', '/api/workers?q=0300-0000+201']);
+  });
+
+  it('role and availability filter the list as soon as they are chosen, with the words in the box', async () => {
+    const { searches } = fakeApi();
+    renderAt('/workers');
+    await rowsShown();
+    const role = screen.getByLabelText('Role');
+    expect(within(role).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Any role',
+      'Cutter',
+      'Stitcher',
+      'Embroiderer',
+      'Finisher',
+    ]);
+    const availability = screen.getByLabelText('Availability');
+    expect(within(availability).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Anyone',
+      'Available',
+      'Unavailable',
+    ]);
+
+    await userEvent.type(screen.getByLabelText('Name or phone number'), 'a');
+    await userEvent.selectOptions(role, 'Stitcher');
+    await userEvent.selectOptions(availability, 'Unavailable');
+    await userEvent.selectOptions(role, 'Any role');
+    await waitFor(() => expect(searches).toHaveLength(4));
+    expect(searches).toEqual([
+      '/api/workers',
+      '/api/workers?q=a&role=stitcher',
+      '/api/workers?q=a&role=stitcher&available=false',
+      '/api/workers?q=a&available=false',
+    ]);
+  });
+
+  it('a search kept in the address is shown in the box and filters, and searched again', async () => {
+    const { searches } = fakeApi({ list: [RASHID] });
+    renderAt('/workers?q=ras&role=stitcher&available=true');
+    expect(await rowsShown()).toEqual(['Rashid0300-0000201StitcherWorking on 1 garment']);
+    expect(screen.getByLabelText('Name or phone number')).toHaveValue('ras');
+    expect(screen.getByLabelText('Role')).toHaveValue('stitcher');
+    expect(screen.getByLabelText('Availability')).toHaveValue('true');
+    expect(searches).toEqual(['/api/workers?q=ras&role=stitcher&available=true']);
+  });
+
+  it('when nothing matches, it says so and can show every worker again', async () => {
+    const { searches } = fakeApi({ onGet: (url) => json(200, url === '/api/workers' ? [NADEEM, RASHID] : []) });
+    renderAt('/workers?q=zz&role=cutter');
+    expect(await screen.findByText('No worker found')).toBeInTheDocument();
+    expect(screen.getByText('Nothing matches “zz” with these filters.')).toBeInTheDocument();
+    expect(screen.queryByText('No workers yet')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Show every worker' }));
+    expect(await rowsShown()).toHaveLength(2);
+    expect(screen.getByLabelText('Name or phone number')).toHaveValue('');
+    expect(screen.getByLabelText('Role')).toHaveValue('');
+    expect(searches).toEqual(['/api/workers?q=zz&role=cutter', '/api/workers']);
+  });
+
+  it('filters alone, with nothing matching, say so without quoting a search', async () => {
+    fakeApi({ list: [] });
+    renderAt('/workers?available=false');
+    expect(await screen.findByText('Nobody matches these filters.')).toBeInTheDocument();
+  });
+
+  it("the API's refusal of a filter is shown in its words", async () => {
+    fakeApi({ onGet: () => json(400, { error: 'Role must be cutter, stitcher, embroiderer or finisher.' }) });
+    renderAt('/workers?role=tailor');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Role must be cutter, stitcher, embroiderer or finisher.');
   });
 });
 
@@ -73,7 +190,7 @@ describe('add a worker', () => {
     await save();
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Workers' })).toBeInTheDocument();
-    expect(screen.getByText('Faisal Khan was added.')).toHaveAttribute('role', 'status');
+    expect(await screen.findByText('Faisal Khan was added.')).toHaveAttribute('role', 'status');
     expect(posts).toEqual([{ name: 'Faisal Khan', phone: '0300-7770001', role: 'cutter', available: true }]);
   });
 
