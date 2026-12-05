@@ -160,8 +160,9 @@ describe('record measurements', () => {
       },
     ]);
     const shown = screen.getByLabelText('Kurta measurements');
-    expect(within(shown).getByText('Chest').nextSibling).toHaveTextContent('104 cm');
-    expect(within(shown).getByText('Sleeve').nextSibling).toHaveTextContent('24.5 in');
+    const valueOf = (name) => within(shown).getByText(name).closest('div').querySelector('dd');
+    expect(valueOf('Chest')).toHaveTextContent('104 cm');
+    expect(valueOf('Sleeve')).toHaveTextContent('24.5 in');
   });
 
   it('values must be numbers greater than 0: each wrong one is marked and nothing is sent', async () => {

@@ -705,8 +705,28 @@ main {
   border-color: var(--warn);
 }
 
-.measure-row .field-error {
+.measure-row .field-error,
+.measure-last {
   grid-column: 2;
+}
+
+.measure-last {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.measure-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.measure-group-header h3 {
+  margin: 0;
 }
 
 @media (max-width: 767px) {
@@ -714,7 +734,8 @@ main {
     grid-template-columns: 1fr;
   }
 
-  .measure-row .field-error {
+  .measure-row .field-error,
+  .measure-last {
     grid-column: 1;
   }
 }

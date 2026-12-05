@@ -459,7 +459,7 @@ export function CustomerProfilePage() {
       </dl>
       {isMain && <Family customer={data} />}
       <Orders orders={data.orders} />
-      <Measurements groups={data.measurements} />
+      <Measurements customerId={data.customer_id} groups={data.measurements} />
     </>
   );
 }
@@ -533,7 +533,8 @@ function Orders({ orders: list }) {
   );
 }
 
-function Measurements({ groups }) {
+// Each type links to updating it, and each measurement to its history (US-4.2).
+function Measurements({ customerId, groups }) {
   return (
     <Section title="Latest measurements">
       {groups.length === 0 ? (
@@ -541,13 +542,29 @@ function Measurements({ groups }) {
       ) : (
         groups.map((group) => (
           <div key={group.garment_type_id} className="result measure-group">
-            <h3>
-              {group.type_name} <span className="muted">· {formatDate(group.date_recorded)}</span>
-            </h3>
+            <div className="measure-group-header">
+              <h3>
+                {group.type_name} <span className="muted">· {formatDate(group.date_recorded)}</span>
+              </h3>
+              <Link
+                className="button button-small button-secondary"
+                to={`/customers/${customerId}/measurements/new?type=${group.garment_type_id}`}
+                aria-label={`Update ${group.type_name} measurements`}
+              >
+                Update
+              </Link>
+            </div>
             <dl className="measure-values" aria-label={`${group.type_name} measurements`}>
               {group.values.map((value) => (
                 <div key={value.garment_measurement_id}>
-                  <dt>{value.measurement_name}</dt>
+                  <dt>
+                    <Link
+                      to={`/customers/${customerId}/measurements/${value.garment_measurement_id}`}
+                      aria-label={`${value.measurement_name} history`}
+                    >
+                      {value.measurement_name}
+                    </Link>
+                  </dt>
                   <dd>
                     {value.value} {UNIT[value.unit] ?? value.unit}
                     {value.date_recorded !== group.date_recorded && (
