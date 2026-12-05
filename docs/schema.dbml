@@ -92,13 +92,13 @@ Table measurement {
   date_recorded date [not null, default: `CURRENT_DATE`]
 }
 
-Ref fk_customer_main: customer.main_account_id > customer.customer_id
+Ref fk_customer_main: customer.main_account_id >? customer.customer_id
 Ref fk_orders_customer: orders.customer_id > customer.customer_id
-Ref fk_orders_original: orders.original_order_id > orders.order_id
+Ref fk_orders_original: orders.original_order_id >? orders.order_id
 Ref fk_fabric_order: fabric.order_id > orders.order_id
 Ref fk_garment_fabric: garment.fabric_id > fabric.fabric_id
 Ref fk_garment_type: garment.garment_type_id > garment_type.garment_type_id
-Ref fk_garment_worker: garment.worker_id > worker.worker_id
+Ref fk_garment_worker: garment.worker_id >? worker.worker_id
 Ref fk_gm_garment_type: garment_measurement.garment_type_id > garment_type.garment_type_id
 Ref fk_co_garment_type: customization_option.garment_type_id > garment_type.garment_type_id
 Ref fk_gc_garment: garment_customization.garment_id > garment.garment_id [delete: cascade]
