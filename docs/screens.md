@@ -28,13 +28,17 @@ Every screen that loads data uses the same three states (`client/src/components/
 
 ## Screens
 
-| Address | Screen | What it shows | Built in |
-| --- | --- | --- | --- |
-| `/` | Home | Placeholder: "Nothing here yet" | US-0.4 (today's and upcoming deliveries come in Epic 7) |
-| `/orders` | Orders | Placeholder | US-0.4 (Epics 6 and 7) |
-| `/customers` | Customers | Placeholder | US-0.4 (Epic 2) |
-| `/workers` | Workers | Placeholder | US-0.4 (Epic 5) |
-| `/garment-types` | Garment types | Placeholder | US-0.4 (Epic 3) |
-| any other address | Page not found | "There's no page at this address. The link may be old, or the address may have a typo." with a **Go to Home** button | US-0.4 |
+Each screen below gives its purpose, what the tailor can do there, how they get there and leave, and the API calls it makes with their CRUD type. The SQL behind each API call is in [`sql-queries.md`](sql-queries.md).
+
+| Address | Screen | Purpose and actions | Get there / leave | API calls (CRUD) | Built in |
+| --- | --- | --- | --- | --- | --- |
+| `/` | Home | Placeholder: "Nothing here yet". No actions yet. | Opens first; **Home** in the menu. Leave through the menu. | None | US-0.4 (today's and upcoming deliveries come in Epic 7) |
+| `/orders` | Orders | Placeholder | **Orders** in the menu | None | US-0.4 (Epics 6 and 7) |
+| `/customers` | Customers | Placeholder | **Customers** in the menu | None | US-0.4 (Epic 2) |
+| `/workers` | Workers | Placeholder | **Workers** in the menu | None | US-0.4 (Epic 5) |
+| `/garment-types` | Garment types | Placeholder | **Garment types** in the sidebar; **More → Garment types** on a phone | None | US-0.4 (Epic 3) |
+| any other address | Page not found | Tells the tailor the address doesn't exist: "There's no page at this address. The link may be old, or the address may have a typo." | An old link or a typo. Leave with **Go to Home** or the menu. | None | US-0.4 |
+
+The connection banner, on every screen, calls `GET /api/health` (Read; query 1 in `sql-queries.md`).
 
 The placeholders are replaced, area by area, by the stories in brackets, and each one updates its row here.
