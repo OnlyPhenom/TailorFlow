@@ -43,12 +43,20 @@ async function thenRollBack(fn) {
   }
 }
 
+// Usman's rows only. The other test files run at the same time against the
+// same database and add orders and measurements of their own, so a count
+// over a whole table could change in the middle of a test.
 async function rowCounts(client) {
   const { rows } = await client.query(
-    `SELECT (SELECT count(*) FROM orders)                AS orders,
-            (SELECT count(*) FROM fabric)                AS fabrics,
-            (SELECT count(*) FROM garment)               AS garments,
-            (SELECT count(*) FROM garment_customization) AS options`,
+    `SELECT (SELECT count(*) FROM orders o WHERE o.customer_id = $1) AS orders,
+            (SELECT count(*) FROM fabric f JOIN orders o ON o.order_id = f.order_id
+             WHERE o.customer_id = $1) AS fabrics,
+            (SELECT count(*) FROM garment g JOIN fabric f ON f.fabric_id = g.fabric_id
+             JOIN orders o ON o.order_id = f.order_id WHERE o.customer_id = $1) AS garments,
+            (SELECT count(*) FROM garment_customization gc JOIN garment g ON g.garment_id = gc.garment_id
+             JOIN fabric f ON f.fabric_id = g.fabric_id
+             JOIN orders o ON o.order_id = f.order_id WHERE o.customer_id = $1) AS options`,
+    [USMAN],
   );
   return rows[0];
 }
@@ -143,9 +151,11 @@ test('sp_record_measurements saves nothing if one value in the set is wrong', as
     { garment_measurement_id: 2, value: 41 },
     { garment_measurement_id: 3, value: -5 },
   ];
-  const countAll = async () => (await pool.query('SELECT count(*) AS n FROM measurement')).rows[0].n;
+  // Usman's rows only (see rowCounts above).
+  const countFor = async () =>
+    (await pool.query('SELECT count(*) AS n FROM measurement WHERE customer_id = $1', [USMAN])).rows[0].n;
 
-  const before = await countAll();
+  const before = await countFor();
   await assert.rejects(pool.query(RECORD_MEASUREMENTS, [USMAN, JSON.stringify(values)]));
-  assert.equal(await countAll(), before);
+  assert.equal(await countFor(), before);
 });
