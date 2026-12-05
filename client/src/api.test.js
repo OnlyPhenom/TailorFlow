@@ -88,4 +88,20 @@ describe('api()', () => {
     expect(listener).not.toHaveBeenCalled();
     stop();
   });
+
+  it('a request cancelled while its reply is being read stays cancelled', async () => {
+    // fetch() has already answered, but reading the reply is cut short
+    // because the screen was left.
+    mockFetch(() => {
+      const response = json(200, [{ customer_id: 1 }]);
+      response.json = () => Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+      return response;
+    });
+    const listener = vi.fn();
+    const stop = onConnectionChange(listener);
+
+    await expect(api('/customers')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(listener).not.toHaveBeenCalled();
+    stop();
+  });
 });
