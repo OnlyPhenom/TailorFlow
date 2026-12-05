@@ -170,11 +170,18 @@ async function orderCount(customerId) {
 }
 
 test('an empty search lists every customer: main accounts, with their family members under them', async () => {
+  // Other test files add customers at the same time, so the list is
+  // compared with the customers there before and after the search:
+  // everyone there before is listed, and no one who isn't there after.
+  const ids = async () => (await pool.query('SELECT customer_id FROM customer')).rows.map((r) => r.customer_id);
+  const before = await ids();
   const { status, body } = await search('');
+  const after = await ids();
   assert.equal(status, 200);
-  const listed = body.flatMap((main) => [main.customer_id, ...main.family.map((f) => f.customer_id)]).sort((a, b) => a - b);
-  const { rows } = await pool.query('SELECT customer_id FROM customer ORDER BY customer_id');
-  assert.deepEqual(listed, rows.map((r) => r.customer_id));
+  const listed = body.flatMap((main) => [main.customer_id, ...main.family.map((f) => f.customer_id)]);
+  assert.equal(new Set(listed).size, listed.length, 'someone is listed twice');
+  assert.deepEqual(before.filter((id) => !listed.includes(id)), [], 'missing from the list');
+  assert.deepEqual(listed.filter((id) => !after.includes(id)), [], 'listed but not a customer');
   assert.ok(body.every((main) => main.main_account_id === null && /^03\d{9}$/.test(main.phone)));
 });
 
