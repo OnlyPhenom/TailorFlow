@@ -131,7 +131,9 @@ router.get('/', async (req, res) => {
   res.json(rows.map((row) => ({ ...row, family: [] })));
 });
 
-// A family member shows the main account's phone and address.
+// The customer profile: details, family, orders and latest measurements.
+// A family member shows the main account's phone and address, and has
+// orders and measurements of their own.
 router.get('/:id', async (req, res) => {
   const customerId = id(req.params.id, 'Customer id');
   const { rows } = await query(
@@ -144,7 +146,44 @@ router.get('/:id', async (req, res) => {
     [customerId],
   );
   if (rows.length === 0) throw notFound('Customer');
-  res.json(rows[0]);
+
+  // Family members (only a main account has them).
+  const family = await query(
+    `SELECT s.customer_id, s.name,
+            (SELECT count(*) FROM orders o WHERE o.customer_id = s.customer_id) AS order_count
+     FROM   customer s
+     WHERE  s.main_account_id = $1
+     ORDER  BY s.name, s.customer_id`,
+    [customerId],
+  );
+
+  // Orders, newest first.
+  const orders = await query(
+    `SELECT order_id, order_type, order_date, delivery_date, status, payment_status,
+            total_price, number_of_garments
+     FROM   orders
+     WHERE  customer_id = $1
+     ORDER  BY order_date DESC, order_id DESC`,
+    [customerId],
+  );
+
+  // The latest value of each measurement, grouped by garment type. Each
+  // group's date is the date of its newest value.
+  const measurements = await query(
+    `SELECT garment_type_id, type_name, max(date_recorded) AS date_recorded,
+            json_agg(json_build_object(
+                       'garment_measurement_id', garment_measurement_id,
+                       'measurement_name', measurement_name,
+                       'value', value, 'unit', unit, 'date_recorded', date_recorded)
+                     ORDER BY garment_measurement_id) AS values
+     FROM   vw_latest_measurements
+     WHERE  customer_id = $1
+     GROUP  BY garment_type_id, type_name
+     ORDER  BY type_name, garment_type_id`,
+    [customerId],
+  );
+
+  res.json({ ...rows[0], family: family.rows, orders: orders.rows, measurements: measurements.rows });
 });
 
 export default router;

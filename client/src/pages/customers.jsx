@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { api } from '../api.js';
 import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
-import { formatDate, formatPhone, isPhone } from '../format.js';
+import { formatDate, formatMoney, formatPhone, isPhone } from '../format.js';
 import { useApi } from '../useApi.js';
 
 const PHONE_FORMAT = 'Phone must be 11 digits starting with 03, like 0321-4567890.';
@@ -303,6 +303,19 @@ function RegisterForm({ main, initial = {} }) {
 
 // ---- Profile ---------------------------------------------------------------
 
+const STATUS = {
+  booked: 'Booked',
+  cutting: 'Cutting',
+  stitching: 'Stitching',
+  ready: 'Ready',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+};
+const PAYMENT = { unpaid: 'Unpaid', advance: 'Advance paid', paid: 'Paid' };
+const UNIT = { in: 'in', cm: 'cm' };
+
+// Everything about one customer: details, family, orders and latest
+// measurements (US-2.3). The hub for editing, measuring and new orders.
 export function CustomerProfilePage() {
   const { id } = useParams();
   const result = useApi(`/customers/${encodeURIComponent(id)}`);
@@ -326,17 +339,24 @@ export function CustomerProfilePage() {
   if (error) return <ErrorMessage error={error} onRetry={reload} />;
   if (!data) return <Loading />;
 
+  const isMain = !data.main_account_id;
   return (
     <>
       <div className="page-header">
         <h1>{data.name}</h1>
-        {!data.main_account_id && (
-          <Link className="button" to={`/customers/new?main=${data.customer_id}`}>
-            + Add family member
+        <div className="actions">
+          <Link className="button button-secondary" to={`/customers/${data.customer_id}/edit`}>
+            Edit
           </Link>
-        )}
+          <Link className="button button-secondary" to={`/customers/${data.customer_id}/measurements/new`}>
+            Record measurements
+          </Link>
+          <Link className="button" to={`/orders/new?customer=${data.customer_id}`}>
+            New order
+          </Link>
+        </div>
       </div>
-      {data.main_account_id && (
+      {!isMain && (
         <p className="lead">
           Family member of <Link to={`/customers/${data.main_account_id}`}>{data.main_account_name}</Link>. The phone
           and address are {data.main_account_name}&apos;s.
@@ -356,6 +376,109 @@ export function CustomerProfilePage() {
           <dd>{formatDate(data.date_registered)}</dd>
         </div>
       </dl>
+      {isMain && <Family customer={data} />}
+      <Orders orders={data.orders} />
+      <Measurements groups={data.measurements} />
     </>
+  );
+}
+
+function Section({ title, action, children }) {
+  const headingId = `section-${title.toLowerCase().replace(/\W+/g, '-')}`;
+  return (
+    <section className="section" aria-labelledby={headingId}>
+      <div className="section-header">
+        <h2 id={headingId}>{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Family({ customer }) {
+  return (
+    <Section
+      title="Family members"
+      action={
+        <Link className="button button-small" to={`/customers/new?main=${customer.customer_id}`}>
+          + Add family member
+        </Link>
+      }
+    >
+      {customer.family.length === 0 ? (
+        <p className="muted">No family members yet.</p>
+      ) : (
+        <ul className="results">
+          {customer.family.map((member) => (
+            <li key={member.customer_id} className="result result-main">
+              <Link className="result-name" to={`/customers/${member.customer_id}`}>
+                {member.name}
+              </Link>
+              <span className="muted">{orders(member.order_count)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function Orders({ orders: list }) {
+  return (
+    <Section title="Orders">
+      {list.length === 0 ? (
+        <p className="muted">No orders yet.</p>
+      ) : (
+        <ul className="results">
+          {list.map((order) => (
+            <li key={order.order_id} className="result">
+              <div className="result-main">
+                <span className="result-name">
+                  Order {order.order_id}
+                  {order.order_type === 'alteration' && ' (alteration)'}
+                </span>
+                <span className={`badge badge-${order.status}`}>{STATUS[order.status] ?? order.status}</span>
+              </div>
+              <p className="result-note">
+                Delivery {formatDate(order.delivery_date)} · {PAYMENT[order.payment_status] ?? order.payment_status},{' '}
+                {formatMoney(order.total_price)} · Booked {formatDate(order.order_date)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function Measurements({ groups }) {
+  return (
+    <Section title="Latest measurements">
+      {groups.length === 0 ? (
+        <p className="muted">No measurements yet.</p>
+      ) : (
+        groups.map((group) => (
+          <div key={group.garment_type_id} className="result measure-group">
+            <h3>
+              {group.type_name} <span className="muted">· {formatDate(group.date_recorded)}</span>
+            </h3>
+            <dl className="measure-values" aria-label={`${group.type_name} measurements`}>
+              {group.values.map((value) => (
+                <div key={value.garment_measurement_id}>
+                  <dt>{value.measurement_name}</dt>
+                  <dd>
+                    {value.value} {UNIT[value.unit] ?? value.unit}
+                    {value.date_recorded !== group.date_recorded && (
+                      <span className="muted"> ({formatDate(value.date_recorded)})</span>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))
+      )}
+    </Section>
   );
 }

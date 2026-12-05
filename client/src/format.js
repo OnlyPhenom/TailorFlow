@@ -20,3 +20,11 @@ export function formatDate(date) {
   const [, year, month, day] = match;
   return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
 }
+
+// 2500 → 'Rs 2,500', 2500.5 → 'Rs 2,500.50'.
+export function formatMoney(amount) {
+  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '';
+  const [whole, paisa] = Number(amount).toFixed(2).split('.');
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `Rs ${grouped}${paisa === '00' ? '' : `.${paisa}`}`;
+}

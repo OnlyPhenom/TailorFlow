@@ -6,10 +6,13 @@ import { Route, Routes } from 'react-router';
 import { Layout } from './components/Layout.jsx';
 import { CustomerProfilePage, CustomersPage, RegisterCustomerPage } from './pages/customers.jsx';
 import {
+  EditCustomerPage,
   GarmentTypesPage,
   HomePage,
+  NewOrderPage,
   NotFoundPage,
   OrdersPage,
+  RecordMeasurementsPage,
   WorkersPage,
 } from './pages/pages.jsx';
 
@@ -19,9 +22,12 @@ export function App() {
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="orders" element={<OrdersPage />} />
+        <Route path="orders/new" element={<NewOrderPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="customers/new" element={<RegisterCustomerPage />} />
         <Route path="customers/:id" element={<CustomerProfilePage />} />
+        <Route path="customers/:id/edit" element={<EditCustomerPage />} />
+        <Route path="customers/:id/measurements/new" element={<RecordMeasurementsPage />} />
         <Route path="workers" element={<WorkersPage />} />
         <Route path="garment-types" element={<GarmentTypesPage />} />
         <Route path="*" element={<NotFoundPage />} />
