@@ -14,22 +14,11 @@
 import { Router } from 'express';
 
 import { query } from '../db.js';
-import { badRequest, HttpError, id, notFound, optionalId, phone, text } from '../validate.js';
+import { badRequest, HttpError, id, notFound, optionalId, phone, requireAll, text } from '../validate.js';
 
 const router = Router();
 
 const DUPLICATE_PHONE = 'A customer with this phone number already exists.';
-
-// Names every missing field at once: "Phone and address are required."
-function requireAll(fields) {
-  const missing = Object.entries(fields)
-    .filter(([, value]) => !String(value ?? '').trim())
-    .map(([label]) => label);
-  if (missing.length === 0) return;
-  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}`;
-  const sentence = list.charAt(0).toUpperCase() + list.slice(1);
-  throw badRequest(`${sentence} ${missing.length === 1 ? 'is' : 'are'} required.`);
-}
 
 // The customer who already has this phone, if any. When editing, the
 // customer being edited doesn't count (keeping your own phone is fine).

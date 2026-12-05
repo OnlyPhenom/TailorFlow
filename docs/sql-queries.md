@@ -31,6 +31,10 @@ All queries use `$1, $2, …` parameters. No value is ever pasted into the SQL t
 | 21 | `routes/garment-types.js`, `GET /api/garment-types/:id` | Garment type | `SELECT garment_type_id, type_name FROM garment_type WHERE garment_type_id = $1` | One garment type, or 404 | Read | US-3.1 |
 | 22 | `routes/garment-types.js`, `GET /api/garment-types/:id` | Garment type | `SELECT garment_measurement_id, measurement_name FROM garment_measurement WHERE garment_type_id = $1 ORDER BY garment_measurement_id` | The type's measurements, in the order they were added | Read | US-3.1 |
 | 23 | `routes/garment-types.js`, `GET /api/garment-types/:id` | Garment type | `SELECT category, json_agg(json_build_object('option_id', option_id, 'option_name', option_name) ORDER BY option_id) AS options FROM customization_option WHERE garment_type_id = $1 GROUP BY category ORDER BY min(option_id)` | The type's design options grouped by category, categories and options in the order they were added | Read | US-3.1 |
+| 24 | `routes/workers.js`, `GET /api/workers` | Workers (list) | `SELECT worker_id, name, phone, role, available FROM worker ORDER BY lower(name), worker_id` | Every worker by name, with their role and whether they are available | Read | US-5.1 |
+| 25 | `routes/workers.js`, `POST /api/workers` | Add a worker | `SELECT worker_id, name FROM worker WHERE phone = $1` | Finds the worker who already has this phone, so a duplicate is refused naming them. Run again if the insert hits `uq_worker_phone`, when two saves arrive at the same moment | Read | US-5.1 |
+| 26 | `routes/workers.js`, `POST /api/workers` | Add a worker | `INSERT INTO worker (name, phone, role, available) VALUES ($1, $2, $3, $4) RETURNING worker_id` | Adds a worker. `available` is true unless the tailor unticks it | Create | US-5.1 |
+| 27 | `routes/workers.js`, `GET /api/workers/:id` | (API only for now; the worker page comes in US-5.3) | `SELECT worker_id, name, phone, role, available FROM worker WHERE worker_id = $1` | One worker, or 404 | Read | US-5.1 |
 
 ## Test setup only (`server/test`, not part of the app)
 

@@ -15,6 +15,18 @@ export class HttpError extends Error {
 export const badRequest = (message) => new HttpError(400, message);
 export const notFound = (what) => new HttpError(404, `${what} not found.`);
 
+// Names every missing field at once: "Phone and address are required."
+// `fields` maps each label to the value sent.
+export function requireAll(fields) {
+  const missing = Object.entries(fields)
+    .filter(([, value]) => !String(value ?? '').trim())
+    .map(([label]) => label);
+  if (missing.length === 0) return;
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}`;
+  const sentence = list.charAt(0).toUpperCase() + list.slice(1);
+  throw badRequest(`${sentence} ${missing.length === 1 ? 'is' : 'are'} required.`);
+}
+
 // Required (or optional) text, trimmed.
 export function text(value, label, { required = true, max } = {}) {
   // A number, list or object isn't text, even though String() would turn

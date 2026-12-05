@@ -1,6 +1,6 @@
 // The pages of areas that aren't built yet, and Page not found. Each area's
 // screens are built in its own story and move to their own file
-// (customers.jsx in Epic 2, garment-types.jsx in Epic 3, workers in Epic 5,
+// (customers.jsx in Epic 2, garment-types.jsx in Epic 3, workers.jsx in Epic 5,
 // orders in Epics 6 and 7); until then the page says so.
 
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -33,14 +33,6 @@ export function HomePage() {
 export function OrdersPage() {
   return (
     <Page title="Orders">
-      <NotBuiltYet />
-    </Page>
-  );
-}
-
-export function WorkersPage() {
-  return (
-    <Page title="Workers">
       <NotBuiltYet />
     </Page>
   );
