@@ -42,7 +42,14 @@ test('adds a worker, available by default, with the phone stored as 11 digits', 
   assert.equal(created.status, 201);
   assert.deepEqual(await get(created.body.worker_id), {
     status: 200,
-    body: { worker_id: created.body.worker_id, name: 'Faisal Khan', phone: '03007770001', role: 'stitcher', available: true },
+    body: {
+      worker_id: created.body.worker_id,
+      name: 'Faisal Khan',
+      phone: '03007770001',
+      role: 'stitcher',
+      available: true,
+      garments: [],
+    },
   });
 });
 
