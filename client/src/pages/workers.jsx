@@ -1,8 +1,8 @@
-// Workers: the list and adding a worker (US-5.1). Search and filters come
-// in US-5.2, and a worker's details and editing in US-5.3.
+// Workers: searching the list (US-5.2) and adding a worker (US-5.1). A
+// worker's details and editing come in US-5.3.
 
-import { useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 
 import { api } from '../api.js';
 import { EmptyState, ErrorMessage, Loaded } from '../components/States.jsx';
@@ -17,14 +17,48 @@ const ROLES = [
 ];
 const roleLabel = (role) => ROLES.find(([value]) => value === role)?.[1] ?? role;
 
+const AVAILABILITY = [
+  ['', 'Anyone'],
+  ['true', 'Available'],
+  ['false', 'Unavailable'],
+];
+
 const PHONE_FORMAT = 'Phone must be 11 digits starting with 03, like 0321-4567890.';
 
-// ---- List ------------------------------------------------------------------
+const garments = (count) =>
+  count === 0 ? 'No current garments' : `Working on ${count} garment${count === 1 ? '' : 's'}`;
 
+// Only the parts that are filled in, so an empty search keeps a clean address.
+const filled = (params) => Object.fromEntries(Object.entries(params).filter(([, value]) => value));
+
+// ---- Search ----------------------------------------------------------------
+
+// The search and filters are kept in the address (?q=&role=&available=), so
+// Back returns to the same results and a search can be bookmarked, as for
+// customers.
 export function WorkersPage() {
-  const result = useApi('/workers');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searched = searchParams.get('q') ?? '';
+  const role = searchParams.get('role') ?? '';
+  const available = searchParams.get('available') ?? '';
+  const [typed, setTyped] = useState(searched);
+  // Back and Forward change the address; the box follows it.
+  useEffect(() => setTyped(searched), [searched]);
+  const params = new URLSearchParams(filled({ q: searched, role, available })).toString();
+  const result = useApi(params ? `/workers?${params}` : '/workers');
   // Set by the add form, so the tailor sees the worker was saved.
   const added = useLocation().state?.added;
+
+  // A filter applies as soon as it is chosen, with whatever is in the box.
+  const show = (changes) => setSearchParams(filled({ q: typed.trim(), role, available, ...changes }));
+
+  function submit(event) {
+    event.preventDefault();
+    show({});
+  }
+
+  const filtering = Boolean(searched || role || available);
+
   return (
     <>
       <div className="page-header">
@@ -38,35 +72,109 @@ export function WorkersPage() {
           {added} was added.
         </p>
       )}
+      <form className="search" role="search" onSubmit={submit}>
+        <label htmlFor="worker-search">Name or phone number</label>
+        <div className="search-row">
+          <input
+            id="worker-search"
+            type="search"
+            autoComplete="off"
+            maxLength={100}
+            placeholder="For example Rashid or 0300"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <button type="submit" className="button">
+            Search
+          </button>
+        </div>
+        <div className="filters">
+          <div className="filter">
+            <label htmlFor="worker-role">Role</label>
+            <select id="worker-role" value={role} onChange={(event) => show({ role: event.target.value })}>
+              <option value="">Any role</option>
+              {ROLES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="filter">
+            <label htmlFor="worker-available">Availability</label>
+            <select
+              id="worker-available"
+              value={available}
+              onChange={(event) => show({ available: event.target.value })}
+            >
+              {AVAILABILITY.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </form>
       <Loaded
         result={result}
         isEmpty={(rows) => rows.length === 0}
-        empty={
-          <EmptyState
-            title="No workers yet"
-            action={
-              <Link className="button" to="/workers/new">
-                + Add worker
-              </Link>
-            }
-          >
-            Add the people you give garments to.
-          </EmptyState>
-        }
+        empty={filtering ? <NoMatch searched={searched} /> : <NoWorkers />}
       >
-        {(rows) => (
-          <ul className="results" aria-label="All workers">
-            {rows.map((worker) => (
-              <li key={worker.worker_id} className="result result-main">
-                <span className="result-name">{worker.name}</span>
-                <span>{formatPhone(worker.phone)}</span>
-                <span className="muted">{roleLabel(worker.role)}</span>
-                {!worker.available && <span className="badge">Unavailable</span>}
-              </li>
-            ))}
-          </ul>
-        )}
+        {(rows) => <Results rows={rows} filtering={filtering} />}
       </Loaded>
+    </>
+  );
+}
+
+function NoWorkers() {
+  return (
+    <EmptyState
+      title="No workers yet"
+      action={
+        <Link className="button" to="/workers/new">
+          + Add worker
+        </Link>
+      }
+    >
+      Add the people you give garments to.
+    </EmptyState>
+  );
+}
+
+function NoMatch({ searched }) {
+  return (
+    <EmptyState
+      title="No worker found"
+      action={
+        <Link className="button button-secondary" to="/workers">
+          Show every worker
+        </Link>
+      }
+    >
+      {searched ? <>Nothing matches &ldquo;{searched}&rdquo; with these filters.</> : 'Nobody matches these filters.'}
+    </EmptyState>
+  );
+}
+
+function Results({ rows, filtering }) {
+  const count = `${rows.length} worker${rows.length === 1 ? '' : 's'}`;
+  return (
+    <>
+      <p className="result-count" role="status">
+        {filtering ? `${count} found` : count}
+      </p>
+      <ul className="results" aria-label="Workers">
+        {rows.map((worker) => (
+          <li key={worker.worker_id} className="result result-main">
+            <span className="result-name">{worker.name}</span>
+            <span>{formatPhone(worker.phone)}</span>
+            <span className="muted">{roleLabel(worker.role)}</span>
+            <span>{garments(worker.current_garments)}</span>
+            {!worker.available && <span className="badge">Unavailable</span>}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
