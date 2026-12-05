@@ -550,3 +550,26 @@ test('an edit without the details it started from is refused', async () => {
   }
   assert.equal((await stored(customerId)).name, 'No Original');
 });
+
+test('a name, phone or address that is not text, and an id that is not a whole number, are refused', async () => {
+  assert.deepEqual(await post({ name: 123, phone: '03005550090', address: 'x' }), {
+    status: 400,
+    body: { error: 'Name must be text.' },
+  });
+  assert.equal((await post({ name: { first: 'A' }, phone: '03005550090', address: 'x' })).status, 400);
+  assert.deepEqual(await post({ name: 'A', phone: '03005550090', address: ['x'] }), {
+    status: 400,
+    body: { error: 'Address must be text.' },
+  });
+  for (const mainAccountId of [true, [sample.main_id], '1e0', '0x1']) {
+    assert.deepEqual(await post({ main_account_id: mainAccountId, name: 'X' }), {
+      status: 400,
+      body: { error: 'Main account id must be a positive whole number.' },
+    });
+  }
+  assert.equal((await get('1e0')).status, 400);
+  assert.equal((await get('0x1')).status, 400);
+
+  // An id as digits in text still works, as it does in the address bar.
+  assert.equal((await post({ main_account_id: String(sample.main_id), name: 'Id As Text' })).status, 201);
+});
