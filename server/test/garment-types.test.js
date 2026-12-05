@@ -206,17 +206,34 @@ test('if the database refuses any part, nothing of the type is saved', async () 
 });
 
 test('lists every type by name, with its number of measurements and options', async () => {
+  // Other test files add and edit types at the same time, so the list is
+  // compared with the types as they were before and after the request:
+  // every type that didn't change in between is listed exactly as stored,
+  // nothing is listed that isn't there after, and the list is in name order.
+  const stored = async () =>
+    (
+      await pool.query(
+        `SELECT gt.garment_type_id, gt.type_name,
+                (SELECT count(*) FROM garment_measurement gm WHERE gm.garment_type_id = gt.garment_type_id) AS measurement_count,
+                (SELECT count(*) FROM customization_option co WHERE co.garment_type_id = gt.garment_type_id) AS option_count
+         FROM garment_type gt`,
+      )
+    ).rows;
+  const before = await stored();
   const { status, body } = await call('GET', '');
+  const after = await stored();
   assert.equal(status, 200);
-  const { rows } = await pool.query(
-    `SELECT gt.garment_type_id, gt.type_name,
-            (SELECT count(*) FROM garment_measurement gm WHERE gm.garment_type_id = gt.garment_type_id) AS measurement_count,
-            (SELECT count(*) FROM customization_option co WHERE co.garment_type_id = gt.garment_type_id) AS option_count
-     FROM garment_type gt`,
-  );
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const unchanged = before.filter((type) => after.some((later) => same(type, later)));
+  assert.ok(unchanged.length >= 5, 'the sample types are there');
+  assert.deepEqual(unchanged.filter((type) => !body.some((listed) => same(listed, type))), [], 'missing or wrong');
+  const afterIds = after.map((t) => t.garment_type_id);
+  assert.deepEqual(body.filter((t) => !afterIds.includes(t.garment_type_id)), [], 'listed but not a type');
   assert.deepEqual(
     body,
-    rows.sort((a, b) => a.type_name.toLowerCase().localeCompare(b.type_name.toLowerCase()) || a.garment_type_id - b.garment_type_id),
+    [...body].sort(
+      (a, b) => a.type_name.toLowerCase().localeCompare(b.type_name.toLowerCase()) || a.garment_type_id - b.garment_type_id,
+    ),
   );
   assert.ok(body.some((t) => t.type_name === 'Kurta' && t.measurement_count === 5));
 });

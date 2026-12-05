@@ -126,13 +126,18 @@ test('a name over 100 characters, or available that is not true or false, is ref
 });
 
 test('lists every worker by name', async () => {
+  // Other test files add workers at the same time, so the list is
+  // compared with the workers there before and after the request:
+  // everyone there before is listed, and no one who isn't there after.
+  const ids = async () => (await pool.query('SELECT worker_id FROM worker')).rows.map((r) => r.worker_id);
+  const before = await ids();
   const { status, body } = await call('GET', '');
+  const after = await ids();
   assert.equal(status, 200);
-  const { rows } = await pool.query('SELECT worker_id, name, phone, role, available FROM worker');
-  assert.deepEqual(
-    body.map((w) => w.worker_id).sort((a, b) => a - b),
-    rows.map((w) => w.worker_id).sort((a, b) => a - b),
-  );
+  const listed = body.map((w) => w.worker_id);
+  assert.equal(new Set(listed).size, listed.length, 'someone is listed twice');
+  assert.deepEqual(before.filter((id) => !listed.includes(id)), [], 'missing from the list');
+  assert.deepEqual(listed.filter((id) => !after.includes(id)), [], 'listed but not a worker');
   const names = body.map((w) => w.name.toLowerCase());
   assert.deepEqual(names, [...names].sort());
 });
