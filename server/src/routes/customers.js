@@ -1,5 +1,6 @@
 // Customers.
 //
+//   GET  /api/customers?q=   search by phone or name (empty: everyone)
 //   POST /api/customers      register a main account, or a family member
 //                            (sub account) of an existing main account
 //   GET  /api/customers/:id  one customer's details
@@ -83,6 +84,51 @@ router.post('/', async (req, res) => {
     }
     throw error;
   }
+});
+
+// Search. One box for both: text made only of digits, spaces and dashes
+// searches phone numbers; anything else searches names. Both match part of
+// the value, and names ignore capitals. An empty search lists everyone.
+//
+// Phone searches (and the empty search) list main accounts, each with its
+// family members under it, since the family shares the phone (decision D11).
+// Name searches list every matching person; a family member shows the
+// main account's phone and name.
+router.get('/', async (req, res) => {
+  const search = text(req.query.q, 'Search', { required: false, max: 100 }) ?? '';
+  const isPhoneSearch = search === '' || (/^[\d\s-]+$/.test(search) && /\d/.test(search));
+
+  if (isPhoneSearch) {
+    const digits = search.replace(/\D/g, '');
+    const { rows } = await query(
+      `SELECT c.customer_id, c.name, c.phone, NULL::int AS main_account_id, NULL AS main_account_name,
+              (SELECT count(*) FROM orders o WHERE o.customer_id = c.customer_id) AS order_count,
+              COALESCE((SELECT json_agg(json_build_object(
+                                 'customer_id', s.customer_id, 'name', s.name,
+                                 'order_count', (SELECT count(*) FROM orders o WHERE o.customer_id = s.customer_id))
+                               ORDER BY s.name, s.customer_id)
+                        FROM customer s WHERE s.main_account_id = c.customer_id), '[]') AS family
+       FROM   customer c
+       WHERE  c.main_account_id IS NULL
+       AND    c.phone LIKE '%' || $1 || '%'
+       ORDER  BY c.name, c.customer_id`,
+      [digits],
+    );
+    return res.json(rows);
+  }
+
+  // % and _ typed by the tailor are searched for as themselves.
+  const pattern = search.replace(/[\\%_]/g, '\\$&');
+  const { rows } = await query(
+    `SELECT c.customer_id, c.name, COALESCE(c.phone, m.phone) AS phone,
+            c.main_account_id, m.name AS main_account_name, (SELECT count(*) FROM orders o WHERE o.customer_id = c.customer_id) AS order_count
+     FROM   customer c
+     LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+     WHERE  c.name ILIKE '%' || $1 || '%'
+     ORDER  BY c.name, c.customer_id`,
+    [pattern],
+  );
+  res.json(rows.map((row) => ({ ...row, family: [] })));
 });
 
 // A family member shows the main account's phone and address.

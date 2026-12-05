@@ -156,3 +156,79 @@ test('an unknown customer answers 404, and a bad id 400', async () => {
   assert.deepEqual(await get(999999), { status: 404, body: { error: 'Customer not found.' } });
   assert.equal((await get('abc')).status, 400);
 });
+
+// ---- US-2.2: search -------------------------------------------------------
+
+async function search(q) {
+  const res = await fetch(app.url(`/api/customers?q=${encodeURIComponent(q)}`));
+  return { status: res.status, body: await res.json() };
+}
+
+async function orderCount(customerId) {
+  const { rows } = await pool.query('SELECT count(*) AS n FROM orders WHERE customer_id = $1', [customerId]);
+  return rows[0].n;
+}
+
+test('an empty search lists every customer: main accounts, with their family members under them', async () => {
+  const { status, body } = await search('');
+  assert.equal(status, 200);
+  const listed = body.flatMap((main) => [main.customer_id, ...main.family.map((f) => f.customer_id)]).sort((a, b) => a - b);
+  const { rows } = await pool.query('SELECT customer_id FROM customer ORDER BY customer_id');
+  assert.deepEqual(listed, rows.map((r) => r.customer_id));
+  assert.ok(body.every((main) => main.main_account_id === null && /^03\d{9}$/.test(main.phone)));
+});
+
+test('digits search phone numbers by any part, with or without the dash', async () => {
+  const last4 = sample.phone.slice(-4);
+  for (const q of [last4, `${sample.phone.slice(0, 4)}-${sample.phone.slice(4, 7)}`, ` ${sample.phone} `]) {
+    const { body } = await search(q);
+    assert.ok(body.length > 0, `no result for "${q}"`);
+    assert.ok(body.every((c) => c.phone.includes(q.replace(/\D/g, ''))), `wrong result for "${q}"`);
+    assert.ok(body.some((c) => c.customer_id === sample.main_id), `main account missing for "${q}"`);
+  }
+});
+
+test('a phone search shows the main account with its family members and everyone\'s order count', async () => {
+  const { body } = await search(sample.phone);
+  assert.equal(body.length, 1);
+  const [main] = body;
+  assert.equal(main.name, sample.main_name);
+  assert.equal(main.order_count, await orderCount(sample.main_id));
+
+  const { rows } = await pool.query('SELECT customer_id, name FROM customer WHERE main_account_id = $1 ORDER BY name, customer_id', [
+    sample.main_id,
+  ]);
+  assert.deepEqual(main.family.map((f) => f.customer_id), rows.map((r) => r.customer_id));
+  for (const member of main.family) assert.equal(member.order_count, await orderCount(member.customer_id));
+});
+
+test('letters search names by any part, ignoring capitals', async () => {
+  const part = sample.main_name.split(' ')[0].slice(1, 4).toUpperCase();
+  const { body } = await search(part);
+  assert.ok(body.some((c) => c.customer_id === sample.main_id));
+  assert.ok(body.every((c) => c.name.toLowerCase().includes(part.toLowerCase())));
+});
+
+test("a family member found by name shows the main account's phone and name", async () => {
+  const { rows } = await pool.query('SELECT name FROM customer WHERE customer_id = $1', [sample.sub_id]);
+  const { body } = await search(rows[0].name);
+  const member = body.find((c) => c.customer_id === sample.sub_id);
+  assert.equal(member.phone, sample.phone);
+  assert.equal(member.main_account_id, sample.main_id);
+  assert.equal(member.main_account_name, sample.main_name);
+  assert.deepEqual(member.family, []);
+});
+
+test('no match gives an empty list', async () => {
+  assert.deepEqual(await search('Nobody By This Name'), { status: 200, body: [] });
+  assert.deepEqual(await search('0399'), { status: 200, body: [] });
+});
+
+test('% and _ are searched for as themselves, not as wildcards', async () => {
+  assert.deepEqual((await search('%')).body, []);
+  assert.deepEqual((await search('_')).body, []);
+});
+
+test('a search longer than 100 characters is refused', async () => {
+  assert.equal((await search('a'.repeat(101))).status, 400);
+});
