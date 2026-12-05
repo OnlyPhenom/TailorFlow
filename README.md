@@ -12,7 +12,9 @@ Team: Ibrahim Siddiqui (31552), Ahmad Mustafa Khan (30496)
 | -------- | ----------------------------------------------------- |
 | Database | PostgreSQL 16+ (tested on 18), SQL and PL/pgSQL       |
 | API      | Node.js 22+, Express, node-postgres (`pg`)            |
-| Web app  | React with Vite, React Router                         |
+| Web app  | React with Vite, React Router, Lucide icons, Plus Jakarta Sans font |
+
+The icons and the font are installed with npm, so the app looks the same without an internet connection. The colours, font and corner sizes are set in one place: the variables at the top of `client/src/styles.css`.
 
 The browser never talks to the database. React calls the Express API, and the API runs parameterized SQL through a `pg` connection pool.
 

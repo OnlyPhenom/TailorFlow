@@ -1,37 +1,73 @@
-/* TailorFlow styles. Colours come from the wireframes (docs: design
-   artifact), with a dark version for devices set to dark mode. */
+/* TailorFlow styles: the Graphite and amber theme (US-0.5).
+
+   Every colour, the font and the corner sizes are set in the two blocks
+   below: the first for light mode, the second for devices set to dark
+   mode. To change the look, change them here; nothing else in the app
+   sets a colour. */
 
 :root {
-  --bg: #f5f6fa;
+  /* Page and cards */
+  --bg: #f4f2ec;
   --surface: #ffffff;
-  --ink: #1b2340;
-  --muted: #596182;
-  --line: #d8dbe8;
-  --accent: #2d4bbf;
-  --on-accent: #ffffff;
-  --accent-soft: #e6eafb;
-  --warn: #a9501a;
-  --warn-soft: #fbeadf;
+  --ink: #1b1c20;
+  --muted: #64615a;
+  --line: #e5e1d8;
+  --line-strong: #cfc9bc;
+  --field-line: #8f8a80;
+  --shadow: 0 1px 2px rgb(27 28 32 / 0.05), 0 6px 18px rgb(27 28 32 / 0.05);
+
+  /* Amber: buttons and the open menu item (--accent), links and focus
+     rings on light backgrounds (--accent-ink), badges (--accent-soft) */
+  --accent: #f2b705;
+  --accent-hover: #dca604;
+  --on-accent: #1a1405;
+  --accent-ink: #8a6300;
+  --accent-soft: #fbefc9;
+  --accent-soft-ink: #5a4300;
+
+  /* The dark menu: sidebar on a computer, bottom bar on a phone */
+  --side-bg: #16171b;
+  --side-ink: #edebe6;
+  --side-muted: #a5a29b;
+  --side-line: #2c2d33;
+  --side-hover: rgb(255 255 255 / 0.06);
+
+  /* Messages */
+  --warn: #b42318;
+  --warn-soft: #fdecea;
   --ok: #1d7f55;
-  --radius: 8px;
-  --font: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
-  --bottom-bar-height: 60px;
+
+  --radius: 12px;
+  --radius-control: 10px;
+  --font: 'Plus Jakarta Sans Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: var(--font);
+  --bottom-bar-height: 64px;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1328;
-    --surface: #171c35;
-    --ink: #e6e9f6;
-    --muted: #a1a8c5;
-    --line: #2b3254;
-    --accent: #93a6ff;
-    --on-accent: #0f1328;
-    --accent-soft: #232b52;
-    --warn: #f0a066;
-    --warn-soft: #3a2616;
+    --bg: #121316;
+    --surface: #1c1d21;
+    --ink: #edebe6;
+    --muted: #a19d95;
+    --line: #2e2f35;
+    --line-strong: #45464d;
+    --field-line: #6f6b63;
+    --shadow: none;
+    --accent: #f2b705;
+    --accent-hover: #ffc81f;
+    --on-accent: #1a1405;
+    --accent-ink: #f5c842;
+    --accent-soft: #3a2f12;
+    --accent-soft-ink: #f5d36b;
+    --side-bg: #0c0d0f;
+    --side-ink: #edebe6;
+    --side-muted: #a5a29b;
+    --side-line: #26272c;
+    --side-hover: rgb(255 255 255 / 0.05);
+    --warn: #ff8a7a;
+    --warn-soft: #3a1c18;
     --ok: #55c792;
   }
 }
@@ -54,16 +90,24 @@ body {
 h1 {
   margin: 0 0 1rem;
   font-family: var(--font-display);
-  font-size: 1.6rem;
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.005em;
+}
+
 a {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 :focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--accent-ink);
   outline-offset: 2px;
 }
 
@@ -71,25 +115,45 @@ a {
 
 .app {
   display: flex;
+  gap: 1rem;
   min-height: 100vh;
+  padding: 0.75rem;
 }
 
 .sidebar {
-  flex: 0 0 220px;
+  position: sticky;
+  top: 0.75rem;
+  flex: 0 0 236px;
+  align-self: flex-start;
+  height: calc(100vh - 1.5rem);
   padding: 1.25rem 0.75rem;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
+  background: var(--side-bg);
+  color: var(--side-ink);
+  border-radius: 18px;
+}
+
+.sidebar :focus-visible,
+.bottom-bar > ul > li > :focus-visible {
+  outline-color: var(--accent);
 }
 
 .brand {
-  margin: 0 0.75rem 1.5rem;
+  margin: 0.25rem 0.75rem 1.75rem;
   font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 700;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .brand span {
   color: var(--accent);
+}
+
+.nav-label {
+  margin: 0 0.75rem 0.6rem;
+  color: var(--side-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .sidebar ul,
@@ -99,22 +163,37 @@ a {
   list-style: none;
 }
 
+.sidebar li + li {
+  margin-top: 0.45rem;
+}
+
 .sidebar a {
-  display: block;
-  padding: 0.6rem 0.75rem;
-  border-radius: var(--radius);
-  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--side-line);
+  border-radius: var(--radius-control);
+  color: var(--side-ink);
+  font-size: 0.95rem;
   text-decoration: none;
 }
 
 .sidebar a:hover {
-  background: var(--bg);
+  background: var(--side-hover);
 }
 
 .sidebar a.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
+}
+
+.nav-icon {
+  flex-shrink: 0;
+  width: 1.15rem;
+  height: 1.15rem;
 }
 
 .content {
@@ -124,7 +203,7 @@ a {
 
 main {
   max-width: 1100px;
-  padding: 1.5rem 2rem 2rem;
+  padding: 1rem 1.25rem 2rem;
 }
 
 .bottom-bar {
@@ -133,6 +212,11 @@ main {
 
 /* Phone: the sidebar becomes a bar along the bottom of the screen. */
 @media (max-width: 767px) {
+  .app {
+    gap: 0;
+    padding: 0;
+  }
+
   .sidebar {
     display: none;
   }
@@ -147,8 +231,7 @@ main {
     inset: auto 0 0 0;
     z-index: 10;
     height: var(--bottom-bar-height);
-    background: var(--surface);
-    border-top: 1px solid var(--line);
+    background: var(--side-bg);
   }
 
   .bottom-bar > ul {
@@ -161,25 +244,27 @@ main {
     position: relative;
   }
 
-  .bottom-bar a,
-  .bottom-bar button {
+  .bottom-bar > ul > li > a,
+  .bottom-bar > ul > li > button {
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 0.2rem;
     width: 100%;
     height: 100%;
     padding: 0 0.25rem;
     border: 0;
     background: none;
-    color: var(--muted);
+    color: var(--side-muted);
     font: inherit;
-    font-size: 0.85rem;
+    font-size: 0.75rem;
     text-decoration: none;
     cursor: pointer;
   }
 
-  .bottom-bar a.active,
-  .bottom-bar button.active {
+  .bottom-bar > ul > li > a.active,
+  .bottom-bar > ul > li > button.active {
     color: var(--accent);
     font-weight: 600;
   }
@@ -188,20 +273,28 @@ main {
     position: absolute;
     right: 0.5rem;
     bottom: calc(100% + 0.5rem);
-    min-width: 11rem;
-    padding: 0.25rem;
+    min-width: 12rem;
+    padding: 0.35rem;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
   }
 
   .more-menu a {
-    justify-content: flex-start;
-    height: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
     padding: 0.7rem 0.75rem;
-    border-radius: var(--radius);
+    border-radius: var(--radius-control);
     color: var(--ink);
+    text-decoration: none;
+  }
+
+  .more-menu a.active {
+    background: var(--accent-soft);
+    color: var(--accent-soft-ink);
+    font-weight: 600;
   }
 }
 
@@ -213,9 +306,11 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
-  padding: 0.75rem 2rem;
+  margin: 0 1.25rem;
+  padding: 0.75rem 1.25rem;
   background: var(--warn-soft);
-  border-bottom: 1px solid var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
   color: var(--ink);
 }
 
@@ -225,15 +320,18 @@ main {
 
 @media (max-width: 767px) {
   .banner {
+    margin: 0;
     padding: 0.75rem 1rem;
+    border-width: 0 0 1px;
+    border-radius: 0;
   }
 }
 
 .button {
   display: inline-block;
-  padding: 0.55rem 1rem;
-  border: 0;
-  border-radius: var(--radius);
+  padding: 0.6rem 1.2rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
@@ -242,13 +340,18 @@ main {
   cursor: pointer;
 }
 
+.button:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
 .button:disabled {
   opacity: 0.6;
   cursor: default;
 }
 
 .button-small {
-  padding: 0.35rem 0.8rem;
+  padding: 0.35rem 0.85rem;
   font-size: 0.9rem;
 }
 
@@ -258,6 +361,7 @@ main {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 .state-loading {
@@ -334,8 +438,13 @@ main {
 
 .button-secondary {
   background: var(--surface);
-  color: var(--accent);
-  border: 1px solid var(--line);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.button-secondary:hover {
+  background: var(--bg);
+  border-color: var(--field-line);
 }
 
 .form {
@@ -344,6 +453,7 @@ main {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 .field {
@@ -360,8 +470,8 @@ main {
 .field textarea {
   width: 100%;
   padding: 0.55rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--ink);
   font: inherit;
@@ -404,6 +514,7 @@ main {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 .details dt {
@@ -438,8 +549,8 @@ main {
   flex: 1;
   min-width: 0;
   padding: 0.55rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -460,10 +571,11 @@ main {
 .result {
   max-width: 40rem;
   margin-bottom: 0.5rem;
-  padding: 0.75rem 1rem;
+  padding: 0.8rem 1.1rem;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
 
 .result-main,
@@ -526,10 +638,12 @@ main {
 }
 
 .badge {
-  padding: 0.1rem 0.5rem;
-  border: 1px solid var(--line);
+  padding: 0.15rem 0.6rem;
   border-radius: 999px;
-  font-size: 0.85rem;
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .measure-group h3 {
@@ -581,8 +695,8 @@ main {
   flex: 1;
   min-width: 0;
   padding: 0.55rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--ink);
   font: inherit;
@@ -624,8 +738,8 @@ main {
 .field select {
   width: 100%;
   padding: 0.55rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--ink);
   font: inherit;
@@ -657,6 +771,6 @@ main {
   padding: 0.6rem 1rem;
   border: 1px solid var(--line);
   border-left: 4px solid var(--ok);
-  border-radius: var(--radius);
+  border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--surface);
 }
