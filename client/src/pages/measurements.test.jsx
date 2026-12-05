@@ -1,7 +1,7 @@
 // US-4.1: record a customer's measurements for one garment type. The API
 // is replaced with fake replies.
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
@@ -222,6 +222,20 @@ describe('record measurements', () => {
     const button = screen.getByRole('button', { name: 'Save' });
     await userEvent.click(button);
     await userEvent.click(button);
+    expect(posts).toHaveLength(1);
+    answer(json(201, { saved: 1 }));
+    expect(await screen.findByText('Kurta measurements saved.')).toBeInTheDocument();
+  });
+
+  it('two submits in the same moment (Enter pressed twice) send only one request', async () => {
+    let answer;
+    const { posts } = fakeApi({ onPost: () => new Promise((resolve) => (answer = resolve)) });
+    renderAt('/customers/4/measurements/new?type=2');
+    await screen.findByRole('group', { name: 'Kurta measurements' });
+    await type('Chest', '40');
+    const form = screen.getByLabelText('Chest', { selector: 'input' }).closest('form');
+    fireEvent.submit(form);
+    fireEvent.submit(form);
     expect(posts).toHaveLength(1);
     answer(json(201, { saved: 1 }));
     expect(await screen.findByText('Kurta measurements saved.')).toBeInTheDocument();

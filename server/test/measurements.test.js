@@ -137,16 +137,14 @@ test('the profile shows the new values straight away, and earlier ones stay as h
 
 test('the set is saved in one CALL to sp_record_measurements (decision D13)', async () => {
   const customerId = await newCustomer('Measure Proof');
-  // Logs the statement and transaction each row for this customer was
-  // inserted by. Other test files add measurements at the same time, so
-  // only this customer's rows are logged.
-  await pool.query('CREATE TABLE IF NOT EXISTS test_measurement_log (customer_id INT, statement TEXT, xact BIGINT)');
+  // Logs the statement and transaction each new row was inserted by.
+  // Other test files add measurements at the same time, so only this
+  // customer's rows are read back.
+  await pool.query('CREATE TABLE test_measurement_log (customer_id INT, statement TEXT, xact BIGINT)');
   await pool.query(`
-    CREATE OR REPLACE FUNCTION test_log_measurement() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE FUNCTION test_log_measurement() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
-      IF NEW.customer_id = ${customerId} THEN
-        INSERT INTO test_measurement_log VALUES (NEW.customer_id, current_query(), txid_current());
-      END IF;
+      INSERT INTO test_measurement_log VALUES (NEW.customer_id, current_query(), txid_current());
       RETURN NEW;
     END $$`);
   await pool.query(
