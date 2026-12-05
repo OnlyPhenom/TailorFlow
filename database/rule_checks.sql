@@ -20,6 +20,9 @@
 --    garment 1 = order 1 (delivered), Collar: Band
 --    garment 20 = only garment of order 9 (cancelled)
 --    fabric 8 = belongs to order 5 (open), used by garments 9 and 11
+--    fabric 9 = belongs to order 5 (open), used by garments 10 and 12
+--    fabric 6 = belongs to order 3, used only by garment 7 (not started);
+--               order 3's other garment, 6, uses fabric 5
 --    customer 1 = Bilal Ahmed, a main account with two family members
 --                 (sub accounts): Zain Ahmed and Owais Ahmed
 --
@@ -49,20 +52,27 @@
 --  US-1.3 Stored procedures
 --    sp_create_order: all or nothing            10, 11, and server/test/procedures.test.js
 --    sp_record_measurements: blanks skipped     23, 24, and server/test/procedures.test.js
+--  US-1.7 Every fabric is used by at least one garment
+--    Last garment can't be removed or moved     70, 71
+--    A fabric can't be added without a garment  72
+--    Checked on save: fabric and garment added
+--      or removed together; sp_create_order     73, 74, 75, 76
 -- =====================================================================
 
 BEGIN;
 
 -- Runs a statement that should be refused. PASS if the database raises an
--- error (its message is shown), FAIL if the statement was allowed.
+-- error (its message is shown), FAIL if the statement was allowed. An
+-- allowed change is undone, so one failing check can't affect the others.
 CREATE FUNCTION pg_temp.must_fail(p_sql TEXT) RETURNS TEXT LANGUAGE plpgsql AS $$
 BEGIN
     BEGIN
         EXECUTE p_sql;
-    EXCEPTION WHEN OTHERS THEN
-        RETURN 'PASS  refused: ' || SQLERRM;
+        RAISE EXCEPTION USING ERRCODE = 'U0001', MESSAGE = 'undo';
+    EXCEPTION
+        WHEN SQLSTATE 'U0001' THEN RETURN 'FAIL  the database allowed it';
+        WHEN OTHERS THEN RETURN 'PASS  refused: ' || SQLERRM;
     END;
-    RETURN 'FAIL  the database allowed it';
 END;
 $$;
 
@@ -73,13 +83,15 @@ CREATE FUNCTION pg_temp.must_fail_with(p_sql TEXT, p_reason TEXT) RETURNS TEXT L
 BEGIN
     BEGIN
         EXECUTE p_sql;
-    EXCEPTION WHEN OTHERS THEN
-        IF strpos(SQLERRM, p_reason) > 0 THEN
-            RETURN 'PASS  refused: ' || SQLERRM;
-        END IF;
-        RETURN 'FAIL  refused for another reason: ' || SQLERRM;
+        RAISE EXCEPTION USING ERRCODE = 'U0001', MESSAGE = 'undo';
+    EXCEPTION
+        WHEN SQLSTATE 'U0001' THEN RETURN 'FAIL  the database allowed it';
+        WHEN OTHERS THEN
+            IF strpos(SQLERRM, p_reason) > 0 THEN
+                RETURN 'PASS  refused: ' || SQLERRM;
+            END IF;
+            RETURN 'FAIL  refused for another reason: ' || SQLERRM;
     END;
-    RETURN 'FAIL  the database allowed it';
 END;
 $$;
 
@@ -350,7 +362,41 @@ SELECT rule, result FROM (VALUES
      pg_temp.must_fail($q$ UPDATE orders SET status = 'lost' WHERE order_id = 5 $q$)),
 (69, 'An order''s type comes from a fixed list (new or alteration)',
      pg_temp.must_fail_with($q$ INSERT INTO orders (customer_id, order_type, delivery_date)
-                                VALUES (4, 'repair', CURRENT_DATE + 3) $q$, 'chk_orders_type'))
+                                VALUES (4, 'repair', CURRENT_DATE + 3) $q$, 'chk_orders_type')),
+
+-- Every fabric is used by at least one garment (US-1.7) ----------------
+-- This rule is checked when the change is saved, not after each
+-- statement. These checks never save, so each one ends with
+-- SET CONSTRAINTS ALL IMMEDIATE to run the check at that point.
+(70, 'A fabric''s last garment can''t be removed while the fabric stays',
+     pg_temp.must_fail_with($q$ DELETE FROM garment WHERE garment_id = 7;
+                                SET CONSTRAINTS ALL IMMEDIATE $q$, 'isn''t used by any garment')),
+(71, 'A fabric''s last garments can''t all be moved to another fabric',
+     pg_temp.must_fail_with($q$ UPDATE garment SET fabric_id = 8 WHERE fabric_id = 9;
+                                SET CONSTRAINTS ALL IMMEDIATE $q$, 'isn''t used by any garment')),
+(72, 'A fabric can''t be added to an order without a garment made from it',
+     pg_temp.must_fail_with($q$ INSERT INTO fabric (order_id, fabric_type, color) VALUES (5, 'Lawn', 'Grey');
+                                SET CONSTRAINTS ALL IMMEDIATE $q$, 'isn''t used by any garment')),
+(73, 'A fabric can be added together with a garment made from it',
+     pg_temp.must_work($q$ WITH f AS (INSERT INTO fabric (order_id, fabric_type, color)
+                                      VALUES (5, 'Lawn', 'Grey') RETURNING fabric_id)
+                           INSERT INTO garment (fabric_id, garment_type_id) SELECT fabric_id, 1 FROM f;
+                           SET CONSTRAINTS ALL IMMEDIATE $q$)),
+(74, 'A fabric can be removed together with its last garment',
+     pg_temp.must_work($q$ DELETE FROM garment WHERE garment_id = 7;
+                           DELETE FROM fabric WHERE fabric_id = 6;
+                           SET CONSTRAINTS ALL IMMEDIATE $q$)),
+(75, 'A garment can move to another fabric when its old fabric keeps a garment',
+     pg_temp.must_work($q$ UPDATE garment SET fabric_id = 8 WHERE garment_id = 10;
+                           SET CONSTRAINTS ALL IMMEDIATE $q$)),
+(76, 'sp_create_order adds fabrics before their garments and still passes the check',
+     pg_temp.must_work($q$ DO $do$ DECLARE v_order INT; BEGIN
+                               CALL sp_create_order(4, 'new', NULL, CURRENT_DATE, CURRENT_DATE + 10, 5000, 'advance',
+                                    '[{"fabric_type":"Lawn","color":"White"},{"fabric_type":"Cotton","color":"Grey"}]',
+                                    '[{"garment_type_id":1,"fabric_index":0},{"garment_type_id":1,"fabric_index":1}]',
+                                    v_order);
+                           END $do$;
+                           SET CONSTRAINTS ALL IMMEDIATE $q$))
 
 ) AS checks(n, rule, result)
 ORDER BY n;

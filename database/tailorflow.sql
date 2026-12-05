@@ -48,6 +48,7 @@ DROP FUNCTION  IF EXISTS fn_orders_rules;
 DROP FUNCTION  IF EXISTS fn_fabric_rules;
 DROP FUNCTION  IF EXISTS fn_garment_rules;
 DROP FUNCTION  IF EXISTS fn_garment_delete_rules;
+DROP FUNCTION  IF EXISTS fn_fabric_has_garment;
 DROP FUNCTION  IF EXISTS fn_garment_sync_order;
 DROP FUNCTION  IF EXISTS fn_customization_rules;
 
@@ -584,6 +585,46 @@ $$;
 CREATE TRIGGER trg_garment_delete_rules
 BEFORE DELETE ON garment
 FOR EACH ROW EXECUTE FUNCTION fn_garment_delete_rules();
+
+
+-- Relationship rule: every fabric is used by at least one garment.
+-- Checked when the change is saved (DEFERRABLE INITIALLY DEFERRED), not
+-- after each statement, so that within one transaction:
+--   * a new fabric can be added first and its garments right after
+--     (sp_create_order does this)
+--   * a fabric's last garment can be removed together with the fabric
+-- It runs after a fabric is added, and after a garment is removed or
+-- moved to another fabric. A fabric that no longer exists is fine.
+CREATE FUNCTION fn_fabric_has_garment()
+RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_fabric_id INT;
+BEGIN
+    IF TG_TABLE_NAME = 'fabric' THEN
+        v_fabric_id := NEW.fabric_id;
+    ELSE
+        v_fabric_id := OLD.fabric_id;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM fabric WHERE fabric_id = v_fabric_id)
+       AND NOT EXISTS (SELECT 1 FROM garment WHERE fabric_id = v_fabric_id) THEN
+        RAISE EXCEPTION 'Fabric % isn''t used by any garment. Add a garment made from it, or remove the fabric.',
+            v_fabric_id;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER trg_fabric_has_garment
+AFTER INSERT ON fabric
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION fn_fabric_has_garment();
+
+CREATE CONSTRAINT TRIGGER trg_garment_leaves_fabric
+AFTER DELETE OR UPDATE OF fabric_id ON garment
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION fn_fabric_has_garment();
 
 
 -- After a garment is added, removed or changes status, bring its order

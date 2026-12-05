@@ -143,7 +143,7 @@ One piece of clothing, made from one fabric by at most one worker at a time. A g
 | R2 | A customer **places** orders | 1 : N | A customer may have no orders yet: optional. Every order has exactly one customer: mandatory | `orders.customer_id` |
 | R3 | An order **is altered by** alteration orders (Order to Order) | 1 : N | An order may have no alterations: optional. An alteration points to exactly one original order: mandatory for alterations | `orders.original_order_id` |
 | R4 | An order **includes** fabrics | 1 : N | Every order has at least one fabric: mandatory. Every fabric belongs to exactly one order: mandatory | `fabric.order_id` |
-| R5 | A fabric **is made into** garments | 1 : N | Every fabric is used by at least one garment: mandatory (see the note below). Every garment is made from exactly one fabric: mandatory | `garment.fabric_id` |
+| R5 | A fabric **is made into** garments | 1 : N | Every fabric is used by at least one garment: mandatory. Every garment is made from exactly one fabric: mandatory | `garment.fabric_id` |
 | R6 | A garment type **classifies** garments | 1 : N | A type may have no garments yet: optional. Every garment has exactly one type: mandatory | `garment.garment_type_id` |
 | R7 | A worker **works on** garments | 1 : N | A worker may have no garments: optional. A garment has no worker until one is assigned: optional | `garment.worker_id` |
 | R8 | A garment type **needs** garment measurements | 1 : N | A type may have no measurements yet: optional. Every measurement field belongs to exactly one type: mandatory | `garment_measurement.garment_type_id` |
@@ -155,11 +155,10 @@ Rules the diagram can't show, which triggers and procedures enforce:
 
 - **R1:** sub accounts go one level deep only. A family member can't have family members of its own.
 - **R4 and R5:** an order always has at least one garment. A garment reaches its order through its fabric (Order 1–N Fabric 1–N Garment).
+- **R5:** every fabric is used by at least one garment. This is checked when a change is saved rather than after each statement, so a fabric and its first garment can be added together, and a fabric can be removed together with its last garment.
 - **R10, *Measurement*:** each row holds one value with its unit (`in` or `cm`) and the date it was taken. Taking a measurement again adds a new dated row, so the history is kept, and the screens show the latest value.
 - **R11, *Garment customization*:** an option must be offered for the garment's own type, and a garment has at most one option per category (a collar is Band or Shirt, not both).
 - **Delivered and cancelled orders are locked:** their fabrics, garments and chosen options can no longer change.
-
-**Note on R5.** The business rule is that every fabric is used by at least one garment. `sp_create_order` enforces it when an order is created, but nothing stops a later change from leaving a fabric with no garment: removing the fabric's last garment while the order still has others, or adding a fabric to an open order on its own. The diagram shows the rule as the business needs it.
 
 ### 4.3 ER diagram (Crow's Foot)
 
