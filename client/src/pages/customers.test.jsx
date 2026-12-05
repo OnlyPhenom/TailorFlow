@@ -515,6 +515,17 @@ describe('search customers', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('');
   });
 
+  it('a phone searched with spaces is filled in without them, so the form accepts it', async () => {
+    const { posts } = fakeApi();
+    renderAt('/customers?q=0399%201234567');
+    await userEvent.click(await screen.findByRole('link', { name: '+ Register new customer' }));
+    expect(screen.getByLabelText('Phone')).toHaveValue('03991234567');
+
+    await fillIn(userEvent, { name: 'Hamza', address: 'Street 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posts).toEqual([{ name: 'Hamza', phone: '03991234567', address: 'Street 1' }]));
+  });
+
   it('no match for a name fills in the name instead', async () => {
     fakeApi();
     renderAt('/customers?q=Hamza%20Tariq');
