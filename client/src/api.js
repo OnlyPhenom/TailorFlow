@@ -60,7 +60,11 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   // Every API reply is JSON. Anything else (an empty reply, or an HTML
   // error page) came from something in between, such as the development
   // proxy when the API isn't running.
-  const data = await response.json().catch(() => null);
+  // A request cancelled while its reply is being read is still cancelled.
+  const data = await response.json().catch((error) => {
+    if (error.name === 'AbortError') throw error;
+    return null;
+  });
 
   if (response.status === 503 || (!response.ok && !data?.error)) {
     const message = data?.error ?? SERVER_DOWN_MESSAGE;

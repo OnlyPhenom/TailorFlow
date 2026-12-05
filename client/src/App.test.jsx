@@ -55,6 +55,26 @@ describe('menu', () => {
     expect(more).toHaveClass('active');
   });
 
+  it('More closes with Escape, with a tap anywhere else, and when the open page is chosen again', async () => {
+    mockFetch(healthy);
+    renderAt('/garment-types');
+    const bar = screen.getByRole('navigation', { name: 'Phone menu' });
+    const more = within(bar).getByRole('button', { name: 'More' });
+
+    await userEvent.click(more);
+    await userEvent.keyboard('{Escape}');
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(more).toHaveFocus();
+
+    await userEvent.click(more);
+    await userEvent.click(screen.getByRole('heading', { level: 1, name: 'Garment types' }));
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(more);
+    await userEvent.click(within(bar).getByRole('link', { name: 'Garment types' }));
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('each area opens in one click and is marked as the current one', async () => {
     mockFetch(healthy);
     renderAt('/');

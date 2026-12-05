@@ -46,7 +46,7 @@ client/
   src/api.js         The one helper every screen uses to call the API
   src/useApi.js      Loads data from the API for a screen
   src/components/    The menu, the connection banner, and the shared loading, empty and error states
-  src/pages/         One file per area of the menu
+  src/pages/         The page for each area of the menu
   src/styles.css     Colours, layout and the phone version
   vite.config.js     Development server; it passes /api requests on to the API
 ```
