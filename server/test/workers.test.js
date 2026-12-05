@@ -78,7 +78,9 @@ test('the role must be cutter, stitcher, embroiderer or finisher; capitals are f
 });
 
 test('the phone follows the same format rules as customer phones', async () => {
-  for (const bad of ['1234', '04001234567', '0300-777000', '030077700089']) {
+  // Letters and other signs make a phone wrong; only spaces and dashes are taken out.
+  const wrong = ['1234', '04001234567', '0300-777000', '030077700089', '0300x7770001', 'Tel: 03007770001'];
+  for (const bad of wrong) {
     assert.deepEqual(await add({ name: 'A', phone: bad, role: 'cutter' }), {
       status: 400,
       body: { error: 'Phone must be 11 digits starting with 03, like 0321-4567890.' },

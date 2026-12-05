@@ -46,8 +46,10 @@ export function text(value, label, { required = true, max } = {}) {
 }
 
 // Accepts 0321-4567890, 0321 4567890 or 03214567890; stores 11 digits.
+// Only spaces and dashes are taken out: letters or other signs make it
+// wrong, not something to throw away ("0321x4567890", "Tel: 03214567890").
 export function phone(value, label = 'Phone') {
-  const digits = String(value ?? '').replace(/\D/g, '');
+  const digits = String(value ?? '').replace(/[\s-]/g, '');
   if (!/^03\d{9}$/.test(digits)) {
     throw badRequest(`${label} must be 11 digits starting with 03, like 0321-4567890.`);
   }
