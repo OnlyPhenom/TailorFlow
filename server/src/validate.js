@@ -17,6 +17,11 @@ export const notFound = (what) => new HttpError(404, `${what} not found.`);
 
 // Required (or optional) text, trimmed.
 export function text(value, label, { required = true, max } = {}) {
+  // A number, list or object isn't text, even though String() would turn
+  // it into some ("123", "a,b", "[object Object]").
+  if (value !== undefined && value !== null && typeof value !== 'string') {
+    throw badRequest(`${label} must be text.`);
+  }
   const trimmed = value === undefined || value === null ? '' : String(value).trim();
   if (!trimmed) {
     if (required) throw badRequest(`${label} is required.`);
@@ -37,8 +42,11 @@ export function phone(value, label = 'Phone') {
   return digits;
 }
 
+// A number, or its digits as text (ids in the address are text). Not true,
+// [1], '1e0' or '0x1', which Number() would also turn into 1.
 export function id(value, label = 'Id') {
-  const number = Number(value);
+  const wholeNumber = typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value));
+  const number = wholeNumber ? Number(value) : NaN;
   if (!Number.isInteger(number) || number <= 0) {
     throw badRequest(`${label} must be a positive whole number.`);
   }
