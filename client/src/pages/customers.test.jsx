@@ -3,7 +3,7 @@
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useNavigate } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import { App } from '../App.jsx';
@@ -30,11 +30,22 @@ const ZAIN = {
 };
 
 // A fake API: GET /customers/:id from `customers`, POST /customers answered
-// by `onPost(body)`. Returns the list of POST bodies sent.
-function fakeApi({ customers = [BILAL, ZAIN], onPost = () => json(201, { customer_id: 12 }) } = {}) {
+// by `onPost(body)`, searches by `onSearch(q)`. Returns the POST bodies sent
+// and the searches made.
+function fakeApi({
+  customers = [BILAL, ZAIN],
+  onPost = () => json(201, { customer_id: 12 }),
+  onSearch = () => json(200, []),
+} = {}) {
   const posts = [];
+  const searches = [];
   const fetchMock = mockFetch((url, options) => {
     if (url === '/api/health') return healthy();
+    if (url.startsWith('/api/customers?')) {
+      const q = new URLSearchParams(url.split('?')[1]).get('q');
+      searches.push(q);
+      return onSearch(q);
+    }
     if (url === '/api/customers' && options.method === 'POST') {
       const body = JSON.parse(options.body);
       posts.push(body);
@@ -44,7 +55,7 @@ function fakeApi({ customers = [BILAL, ZAIN], onPost = () => json(201, { custome
     const customer = customers.find((c) => c.customer_id === id);
     return customer ? json(200, customer) : json(404, { error: 'Customer not found.' });
   });
-  return { posts, fetchMock };
+  return { posts, searches, fetchMock };
 }
 
 function renderAt(path) {
@@ -239,5 +250,118 @@ describe('customer profile', () => {
     renderAt('/customers/999');
     expect(await screen.findByRole('heading', { level: 1, name: 'Customer not found' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('link', { name: 'Go to Customers' })).toHaveAttribute('href', '/customers'));
+  });
+});
+
+// ---- US-2.2: search ---------------------------------------------------------
+
+const BILAL_FAMILY = {
+  customer_id: 4,
+  name: 'Bilal Ahmed',
+  phone: '03214567890',
+  main_account_id: null,
+  main_account_name: null,
+  order_count: 2,
+  family: [
+    { customer_id: 11, name: 'Owais Ahmed', order_count: 0 },
+    { customer_id: 12, name: 'Zain Ahmed', order_count: 1 },
+  ],
+};
+
+describe('search customers', () => {
+  it('opening Customers lists every customer (an empty search)', async () => {
+    const { searches } = fakeApi({ onSearch: () => json(200, [BILAL_FAMILY]) });
+    renderAt('/customers');
+    expect(await screen.findByRole('link', { name: 'Bilal Ahmed' })).toBeInTheDocument();
+    expect(searches).toEqual(['']);
+    expect(screen.getByText('3 customers')).toBeInTheDocument();
+  });
+
+  it('one search box: what was typed is sent as it is, and kept in the address', async () => {
+    const { searches } = fakeApi();
+    renderAt('/customers');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Phone number or name' }), ' 0321-45 ');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(searches.at(-1)).toBe('0321-45'));
+
+    await userEvent.clear(screen.getByRole('searchbox'));
+    await userEvent.type(screen.getByRole('searchbox'), 'bil{Enter}');
+    await waitFor(() => expect(searches.at(-1)).toBe('bil'));
+  });
+
+  it('the search box follows the address, also after Back', async () => {
+    const { searches } = fakeApi();
+    function BackButton() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(-1)}>
+          Back
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/customers?q=bil']}>
+        <App />
+        <BackButton />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('searchbox')).toHaveValue('bil');
+    await userEvent.clear(screen.getByRole('searchbox'));
+    await userEvent.type(screen.getByRole('searchbox'), 'zain{Enter}');
+    await waitFor(() => expect(searches.at(-1)).toBe('zain'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.getByRole('searchbox')).toHaveValue('bil'));
+  });
+
+  it('a result shows the name, phone as 0321-4567890 and number of orders, with the family under the main account', async () => {
+    fakeApi({ onSearch: () => json(200, [BILAL_FAMILY]) });
+    renderAt('/customers?q=0321');
+
+    const result = (await screen.findByRole('link', { name: 'Bilal Ahmed' })).closest('li');
+    expect(result).toHaveTextContent('0321-4567890');
+    expect(result).toHaveTextContent('2 orders');
+    expect(screen.getByText('3 found for “0321”')).toBeInTheDocument();
+
+    const family = within(result).getByRole('list', { name: 'Family members of Bilal Ahmed' });
+    const members = within(family).getAllByRole('listitem');
+    expect(members.map((m) => m.textContent)).toEqual(['Owais Ahmed0 orders', 'Zain Ahmed1 order']);
+    expect(within(family).getByRole('link', { name: 'Zain Ahmed' })).toHaveAttribute('href', '/customers/12');
+  });
+
+  it('a family member found by name links to the main account', async () => {
+    fakeApi({
+      onSearch: () =>
+        json(200, [{ ...ZAIN, customer_id: 12, order_count: 1, family: [] }]),
+    });
+    renderAt('/customers?q=zain');
+    const result = (await screen.findByRole('link', { name: 'Zain Ahmed' })).closest('li');
+    expect(result).toHaveTextContent('Family member of Bilal Ahmed');
+    expect(within(result).getByRole('link', { name: 'Bilal Ahmed' })).toHaveAttribute('href', '/customers/4');
+  });
+
+  it('no match shows "No customer found" and a Register button filled in with the phone typed', async () => {
+    fakeApi();
+    renderAt('/customers?q=0321-999');
+    expect(await screen.findByText('No customer found')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: '+ Register new customer' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Register customer' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Phone')).toHaveValue('0321-999');
+    expect(screen.getByLabelText('Name')).toHaveValue('');
+  });
+
+  it('no match for a name fills in the name instead', async () => {
+    fakeApi();
+    renderAt('/customers?q=Hamza%20Tariq');
+    await userEvent.click(await screen.findByRole('link', { name: '+ Register new customer' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Hamza Tariq');
+    expect(screen.getByLabelText('Phone')).toHaveValue('');
+  });
+
+  it('with no customers at all, it says so and offers to register one', async () => {
+    fakeApi();
+    renderAt('/customers');
+    expect(await screen.findByText('No customers yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '+ Register new customer' })).toHaveAttribute('href', '/customers/new');
   });
 });
