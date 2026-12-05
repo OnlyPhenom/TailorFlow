@@ -7,17 +7,29 @@
 // the one that fits the screen.
 
 import { useEffect, useRef, useState } from 'react';
+import { Ellipsis, LayoutDashboard, ReceiptText, Scissors, Shirt, Users } from 'lucide-react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { ConnectionBanner } from './ConnectionBanner.jsx';
 
 export const AREAS = [
-  { to: '/', label: 'Home', end: true },
-  { to: '/orders', label: 'Orders' },
-  { to: '/customers', label: 'Customers' },
-  { to: '/workers', label: 'Workers' },
-  { to: '/garment-types', label: 'Garment types' },
+  { to: '/', label: 'Home', end: true, Icon: LayoutDashboard },
+  { to: '/orders', label: 'Orders', Icon: ReceiptText },
+  { to: '/customers', label: 'Customers', Icon: Users },
+  { to: '/workers', label: 'Workers', Icon: Scissors },
+  { to: '/garment-types', label: 'Garment types', Icon: Shirt },
 ];
+
+// An area's icon and name. The icon is decoration only; the name is what
+// screen readers read.
+function AreaLabel({ area }) {
+  return (
+    <>
+      <area.Icon className="nav-icon" aria-hidden="true" />
+      <span>{area.label}</span>
+    </>
+  );
+}
 
 // On a phone, the bottom bar has room for four areas; the rest go under More.
 const PHONE_BAR = AREAS.slice(0, 4);
@@ -61,12 +73,15 @@ export function Layout() {
         <p className="brand">
           Tailor<span>Flow</span>
         </p>
+        <p className="nav-label" aria-hidden="true">
+          Menu
+        </p>
         <nav aria-label="Main menu">
           <ul>
             {AREAS.map((area) => (
               <li key={area.to}>
                 <NavLink to={area.to} end={area.end}>
-                  {area.label}
+                  <AreaLabel area={area} />
                 </NavLink>
               </li>
             ))}
@@ -86,7 +101,7 @@ export function Layout() {
           {PHONE_BAR.map((area) => (
             <li key={area.to}>
               <NavLink to={area.to} end={area.end}>
-                {area.label}
+                <AreaLabel area={area} />
               </NavLink>
             </li>
           ))}
@@ -99,7 +114,8 @@ export function Layout() {
               aria-controls={moreOpen ? 'more-menu' : undefined}
               onClick={() => setMoreOpen((open) => !open)}
             >
-              More
+              <Ellipsis className="nav-icon" aria-hidden="true" />
+              <span>More</span>
             </button>
             {moreOpen && (
               <ul id="more-menu" className="more-menu">
@@ -107,7 +123,7 @@ export function Layout() {
                   <li key={area.to}>
                     {/* Closes the menu even when this page is already open. */}
                     <NavLink to={area.to} onClick={() => setMoreOpen(false)}>
-                      {area.label}
+                      <AreaLabel area={area} />
                     </NavLink>
                   </li>
                 ))}
