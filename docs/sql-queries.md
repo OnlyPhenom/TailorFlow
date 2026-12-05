@@ -10,6 +10,11 @@ All queries use `$1, $2, …` parameters. No value is ever pasted into the SQL t
 | - | ----- | ------- | --- | ------- | ---- | ----- |
 | 1 | `app.js`, `GET /api/health` | Health check | `SELECT current_database() AS database, CURRENT_DATE AS today` | Confirms the API can reach PostgreSQL, and shows which database it uses and the database server's date | Read | US-0.3 |
 | 2 | `db.js`, `withTransaction()` | Any action that saves several rows at once | `BEGIN` … `COMMIT`, or `ROLLBACK` on any error | Saves all the rows of one action together or none of them | (transaction control) | US-0.3 |
+| 3 | `routes/customers.js`, `POST /api/customers` | Register customer | `SELECT customer_id, name FROM customer WHERE phone = $1` | Finds the customer who already has this phone, so a duplicate is refused with a link to them. Run again if the insert hits `uq_customer_phone`, when two saves arrive at the same moment | Read | US-2.1 |
+| 4 | `routes/customers.js`, `POST /api/customers` | Register customer | `INSERT INTO customer (name, phone, address) VALUES ($1, $2, $3) RETURNING customer_id` | Registers a main account. The registration date is set by the column's default, `CURRENT_DATE` | Create | US-2.1 |
+| 5 | `routes/customers.js`, `POST /api/customers` | Add a family member | `SELECT customer_id FROM customer WHERE customer_id = $1` | Checks that the main account exists before adding a family member to it | Read | US-2.1 |
+| 6 | `routes/customers.js`, `POST /api/customers` | Add a family member | `INSERT INTO customer (main_account_id, name) VALUES ($1, $2) RETURNING customer_id` | Adds a family member (sub account) with only a name. `trg_customer_rules` refuses a family member of a family member | Create | US-2.1 |
+| 7 | `routes/customers.js`, `GET /api/customers/:id` | Customer profile; Add a family member | `SELECT c.customer_id, c.name, c.main_account_id, m.name AS main_account_name, COALESCE(c.phone, m.phone) AS phone, COALESCE(c.address, m.address) AS address, c.date_registered FROM customer c LEFT JOIN customer m ON m.customer_id = c.main_account_id WHERE c.customer_id = $1` | One customer's details. A family member gets the main account's phone and address, and the main account's name | Read | US-2.1 |
 
 ## Test setup only (`server/test`, not part of the app)
 
