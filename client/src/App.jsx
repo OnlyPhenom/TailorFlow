@@ -5,9 +5,9 @@ import { Route, Routes } from 'react-router';
 
 import { Layout } from './components/Layout.jsx';
 import { CustomerProfilePage, CustomersPage, RegisterCustomerPage } from './pages/customers.jsx';
+import { AddGarmentTypePage, GarmentTypePage, GarmentTypesPage } from './pages/garment-types.jsx';
 import {
   EditCustomerPage,
-  GarmentTypesPage,
   HomePage,
   NewOrderPage,
   NotFoundPage,
@@ -30,6 +30,8 @@ export function App() {
         <Route path="customers/:id/measurements/new" element={<RecordMeasurementsPage />} />
         <Route path="workers" element={<WorkersPage />} />
         <Route path="garment-types" element={<GarmentTypesPage />} />
+        <Route path="garment-types/new" element={<AddGarmentTypePage />} />
+        <Route path="garment-types/:id" element={<GarmentTypePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

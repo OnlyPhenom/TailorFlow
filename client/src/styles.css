@@ -552,3 +552,69 @@ main {
 .measure-values dd {
   margin: 0;
 }
+
+/* ---- Garment types --------------------------------------------------- */
+
+.group {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  border: 0;
+}
+
+.group legend {
+  margin-bottom: 0.3rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.row {
+  margin-bottom: 0.5rem;
+}
+
+.row-input {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.row-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.row.field-invalid input {
+  border-color: var(--warn);
+}
+
+.category {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.category-options {
+  margin-left: 1rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips li {
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+}
