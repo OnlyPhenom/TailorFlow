@@ -55,9 +55,10 @@ jobs:
           npm ci
           npm test
 
-      - name: Web app tests
+      - name: Web app tests and build
         if: hashFiles('client/package.json') != ''
         working-directory: client
         run: |
           npm ci
           npm test
+          npm run build
