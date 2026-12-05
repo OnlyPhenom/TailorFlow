@@ -3,7 +3,8 @@
 //   GET  /api/customers?q=   search by phone or name (empty: everyone)
 //   POST /api/customers      register a main account, or a family member
 //                            (sub account) of an existing main account
-//   GET  /api/customers/:id  one customer's details
+//   GET  /api/customers/:id  one customer's profile
+//   PUT  /api/customers/:id  edit a customer's name, phone and address
 //
 // A main account has its own phone (unique) and address. A family member
 // has only a name and uses the main account's phone and address
@@ -30,11 +31,17 @@ function requireAll(fields) {
   throw badRequest(`${sentence} ${missing.length === 1 ? 'is' : 'are'} required.`);
 }
 
-// The customer who already has this phone, if any.
-async function phoneOwner(digits) {
-  const { rows } = await query('SELECT customer_id, name FROM customer WHERE phone = $1', [digits]);
+// The customer who already has this phone, if any. When editing, the
+// customer being edited doesn't count (keeping your own phone is fine).
+async function phoneOwner(digits, exceptId = 0) {
+  const { rows } = await query('SELECT customer_id, name FROM customer WHERE phone = $1 AND customer_id <> $2', [
+    digits,
+    exceptId,
+  ]);
   return rows[0];
 }
+
+const FAMILY_FIELDS = "A family member uses the main account's phone and address, so leave them out.";
 
 // 409 with the existing customer, so the app can link to them and offer
 // to add a family member there instead.
@@ -51,7 +58,7 @@ router.post('/', async (req, res) => {
   // A family member: only the name; phone and address come from the main account.
   if (mainAccountId) {
     if (text(body.phone, 'Phone', { required: false }) || text(body.address, 'Address', { required: false })) {
-      throw badRequest("A family member uses the main account's phone and address, so leave them out.");
+      throw badRequest(FAMILY_FIELDS);
     }
     const main = await query('SELECT customer_id FROM customer WHERE customer_id = $1', [mainAccountId]);
     if (main.rowCount === 0) throw notFound('Main account');
@@ -184,6 +191,78 @@ router.get('/:id', async (req, res) => {
   );
 
   res.json({ ...rows[0], family: family.rows, orders: orders.rows, measurements: measurements.rows });
+});
+
+// The details as they were when the form was opened. The edit is saved
+// only if the customer still has them, so two edits made at the same time
+// (two tabs, two phones) can't silently undo each other.
+function original(body, fields) {
+  const value = body.original;
+  const ok =
+    value && typeof value === 'object' && !Array.isArray(value) && fields.every((f) => typeof value[f] === 'string');
+  if (!ok) throw badRequest('The edit must include the details as they were when the form was opened.');
+  return value;
+}
+
+const changed = () =>
+  new HttpError(
+    409,
+    'Someone else changed this customer while you were editing. Load the latest details and make your change again.',
+    { changed: true },
+  );
+
+// Edit. The same checks as registering: a main account needs a name, a
+// valid phone no one else has, and an address; a family member has only a
+// name. The customer id never changes, so their orders, measurements and
+// family stay linked. Whether someone is a main account or a family
+// member can't be changed here.
+router.put('/:id', async (req, res) => {
+  const customerId = id(req.params.id, 'Customer id');
+  const body = req.body ?? {};
+  const found = await query('SELECT main_account_id FROM customer WHERE customer_id = $1', [customerId]);
+  if (found.rowCount === 0) throw notFound('Customer');
+
+  if (found.rows[0].main_account_id) {
+    requireAll({ name: body.name });
+    const name = text(body.name, 'Name', { max: 100 });
+    if (text(body.phone, 'Phone', { required: false }) || text(body.address, 'Address', { required: false })) {
+      throw badRequest(FAMILY_FIELDS);
+    }
+    const was = original(body, ['name']);
+    const { rowCount } = await query('UPDATE customer SET name = $1 WHERE customer_id = $2 AND name = $3', [
+      name,
+      customerId,
+      was.name,
+    ]);
+    if (rowCount === 0) throw changed();
+    return res.json({ customer_id: customerId });
+  }
+
+  requireAll({ name: body.name, phone: body.phone, address: body.address });
+  const name = text(body.name, 'Name', { max: 100 });
+  const digits = phone(text(body.phone, 'Phone'));
+  const address = text(body.address, 'Address', { max: 255 });
+  const was = original(body, ['name', 'phone', 'address']);
+
+  const owner = await phoneOwner(digits, customerId);
+  if (owner) throw duplicatePhone(owner);
+
+  try {
+    const { rowCount } = await query(
+      `UPDATE customer SET name = $1, phone = $2, address = $3
+       WHERE  customer_id = $4 AND name = $5 AND phone = $6 AND address = $7`,
+      [name, digits, address, customerId, was.name, was.phone, was.address],
+    );
+    if (rowCount === 0) throw changed();
+  } catch (error) {
+    // Someone else saved the same phone between the check and the update.
+    if (error.constraint === 'uq_customer_phone') {
+      const winner = await phoneOwner(digits, customerId);
+      if (winner) throw duplicatePhone(winner);
+    }
+    throw error;
+  }
+  res.json({ customer_id: customerId });
 });
 
 export default router;

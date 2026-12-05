@@ -4,9 +4,13 @@
 import { Route, Routes } from 'react-router';
 
 import { Layout } from './components/Layout.jsx';
-import { CustomerProfilePage, CustomersPage, RegisterCustomerPage } from './pages/customers.jsx';
 import {
+  CustomerProfilePage,
+  CustomersPage,
   EditCustomerPage,
+  RegisterCustomerPage,
+} from './pages/customers.jsx';
+import {
   GarmentTypesPage,
   HomePage,
   NewOrderPage,
