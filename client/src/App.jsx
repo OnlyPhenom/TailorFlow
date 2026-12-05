@@ -4,8 +4,8 @@
 import { Route, Routes } from 'react-router';
 
 import { Layout } from './components/Layout.jsx';
+import { CustomerProfilePage, CustomersPage, RegisterCustomerPage } from './pages/customers.jsx';
 import {
-  CustomersPage,
   GarmentTypesPage,
   HomePage,
   NotFoundPage,
@@ -20,6 +20,8 @@ export function App() {
         <Route index element={<HomePage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="customers" element={<CustomersPage />} />
+        <Route path="customers/new" element={<RegisterCustomerPage />} />
+        <Route path="customers/:id" element={<CustomerProfilePage />} />
         <Route path="workers" element={<WorkersPage />} />
         <Route path="garment-types" element={<GarmentTypesPage />} />
         <Route path="*" element={<NotFoundPage />} />

@@ -39,6 +39,7 @@ server/
   src/db.js          PostgreSQL connection pool and transaction helper
   src/errors.js      Turns database errors into plain-language replies
   src/validate.js    Input checks (phone, dates, ids, allowed values)
+  src/routes/        The API routes for each area (customers.js so far)
   test/              API tests; they run against a separate tailorflow_test database
 client/
   src/main.jsx       Starts the React app
@@ -46,7 +47,8 @@ client/
   src/api.js         The one helper every screen uses to call the API
   src/useApi.js      Loads data from the API for a screen
   src/components/    The menu, the connection banner, and the shared loading, empty and error states
-  src/pages/         One file per area of the menu
+  src/pages/         The pages: customers.jsx, and pages.jsx for areas not built yet
+  src/format.js      How phones and dates are shown
   src/styles.css     Colours, layout and the phone version
   vite.config.js     Development server; it passes /api requests on to the API
 ```

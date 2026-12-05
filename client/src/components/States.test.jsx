@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -77,5 +77,47 @@ describe('useApi() with Loaded', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Saad Mirza')).toBeInTheDocument();
     expect(calls).toBe(2);
+  });
+});
+
+describe('useApi() when the path changes', () => {
+  it("drops the old path's data at once, and shows the new path's data when it arrives", async () => {
+    let answerSecond;
+    mockFetch((url) =>
+      url === '/api/customers/1'
+        ? json(200, { id: 1, name: 'Bilal Ahmed' })
+        : new Promise((resolve) => (answerSecond = resolve)),
+    );
+    const { result, rerender } = renderHook(({ path }) => useApi(path), { initialProps: { path: '/customers/1' } });
+    await waitFor(() => expect(result.current.data).toEqual({ id: 1, name: 'Bilal Ahmed' }));
+
+    rerender({ path: '/customers/2' });
+    expect(result.current).toMatchObject({ data: null, loading: true, error: null });
+
+    answerSecond(json(200, { id: 2, name: 'Saad Mirza' }));
+    await waitFor(() => expect(result.current).toMatchObject({ data: { id: 2, name: 'Saad Mirza' }, loading: false }));
+  });
+
+  it('reload() keeps the data on screen while it loads again', async () => {
+    let calls = 0;
+    let answerAgain;
+    mockFetch(() => {
+      calls += 1;
+      return calls === 1 ? json(200, ['first']) : new Promise((resolve) => (answerAgain = resolve));
+    });
+    const { result } = renderHook(() => useApi('/customers'));
+    await waitFor(() => expect(result.current.data).toEqual(['first']));
+
+    act(() => result.current.reload());
+    expect(result.current).toMatchObject({ data: ['first'], loading: true });
+    answerAgain(json(200, ['second']));
+    await waitFor(() => expect(result.current.data).toEqual(['second']));
+  });
+
+  it('a null path loads nothing', () => {
+    const fetchMock = mockFetch(() => json(200, {}));
+    const { result } = renderHook(() => useApi(null));
+    expect(result.current).toMatchObject({ data: null, loading: false, error: null });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
