@@ -10,7 +10,7 @@ import {
   EditCustomerPage,
   RegisterCustomerPage,
 } from './pages/customers.jsx';
-import { AddGarmentTypePage, GarmentTypePage, GarmentTypesPage } from './pages/garment-types.jsx';
+import { AddGarmentTypePage, EditGarmentTypePage, GarmentTypePage, GarmentTypesPage } from './pages/garment-types.jsx';
 import {
   HomePage,
   NewOrderPage,
@@ -37,6 +37,7 @@ export function App() {
         <Route path="garment-types" element={<GarmentTypesPage />} />
         <Route path="garment-types/new" element={<AddGarmentTypePage />} />
         <Route path="garment-types/:id" element={<GarmentTypePage />} />
+        <Route path="garment-types/:id/edit" element={<EditGarmentTypePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
