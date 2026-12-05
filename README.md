@@ -24,6 +24,9 @@ database/
   rule_checks.sql    Tries to break each business rule; every row should say PASS
 docs/
   product-backlog.md User stories, acceptance criteria, Definition of Done and design decisions
+  report.md          Draft of the project report
+  schema.dbml        The schema in DBML, for drawing it on dbdiagram.io
+  screens.md         Every screen in the web app and what it does
   sql-queries.md     Every SQL query the app runs, with its purpose and CRUD type
 scripts/
   check-database.sh  Builds the database and fails if any rule check fails (used by CI)
@@ -37,7 +40,15 @@ server/
   src/errors.js      Turns database errors into plain-language replies
   src/validate.js    Input checks (phone, dates, ids, allowed values)
   test/              API tests; they run against a separate tailorflow_test database
-client/              React web app (not added yet)
+client/
+  src/main.jsx       Starts the React app
+  src/App.jsx        Every page and its address
+  src/api.js         The one helper every screen uses to call the API
+  src/useApi.js      Loads data from the API for a screen
+  src/components/    The menu, the connection banner, and the shared loading, empty and error states
+  src/pages/         One file per area of the menu
+  src/styles.css     Colours, layout and the phone version
+  vite.config.js     Development server; it passes /api requests on to the API
 ```
 
 ## Set up the database
@@ -108,9 +119,38 @@ Every API reply is JSON. Errors come back as `{ "error": "message" }`:
 | 409 | A business rule was broken; the message is the one written in the trigger |
 | 503 | The API can't reach the database |
 
+## Run the web app
+
+Start the API first (above), and keep it running.
+
+1. Install the packages once, in a second terminal in the project folder:
+
+   ```powershell
+   cd client
+   npm install
+   ```
+
+2. Start the web app:
+
+   ```powershell
+   npm run dev
+   ```
+
+   Open <http://localhost:5173>. The web app passes every request that starts with `/api` on to the API at <http://localhost:5000>, so nothing else needs setting up. If the API isn't running, a "No connection" banner appears at the top of the page; start the API and press **Try again**.
+
+3. Run the web app tests, inside `client`:
+
+   ```powershell
+   npm test
+   ```
+
+   These tests don't need the API or the database: they replace the API with fake replies.
+
+The screens are described in [`docs/screens.md`](docs/screens.md).
+
 ## Automated checks (CI)
 
-GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and on every push to `develop` and `main`. It starts a fresh PostgreSQL 18 and builds the database from `tailorflow.sql` twice, to prove the script can be run again. It then runs every business-rule check in `rule_checks.sql`, and confirms the checks left the data unchanged. The run fails if any of this goes wrong. It then runs the API tests, and the web app tests once the web app exists. A pull request can only be merged when this check passes.
+GitHub Actions runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every pull request and on every push to `develop` and `main`. It starts a fresh PostgreSQL 18 and builds the database from `tailorflow.sql` twice, to prove the script can be run again. It then runs every business-rule check in `rule_checks.sql`, and confirms the checks left the data unchanged. The run fails if any of this goes wrong. It then runs the API tests, the web app tests, and builds the web app to check it compiles. A pull request can only be merged when this check passes.
 
 To run the same database checks on your own computer, open **Git Bash** in the project folder and run the command below. It rebuilds the `tailorflow` database from scratch, so it erases anything you entered there. Replace `your-password` with your PostgreSQL password; it is only used for this command and isn't saved anywhere.
 

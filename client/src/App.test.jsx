@@ -1,0 +1,105 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it } from 'vitest';
+
+import { SERVER_DOWN_MESSAGE } from './api.js';
+import { App } from './App.jsx';
+import { healthy, mockFetch, unreachable } from './test/fetch.js';
+
+function renderAt(path) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+const AREAS = [
+  ['Home', '/'],
+  ['Orders', '/orders'],
+  ['Customers', '/customers'],
+  ['Workers', '/workers'],
+  ['Garment types', '/garment-types'],
+];
+
+describe('menu', () => {
+  it('the sidebar links to every area', () => {
+    mockFetch(healthy);
+    renderAt('/');
+    const menu = screen.getByRole('navigation', { name: 'Main menu' });
+    const links = within(menu).getAllByRole('link');
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual(AREAS);
+  });
+
+  it('the phone bar has the first four areas, and More opens the rest', async () => {
+    mockFetch(healthy);
+    renderAt('/');
+    const bar = screen.getByRole('navigation', { name: 'Phone menu' });
+    expect(within(bar).getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Home',
+      'Orders',
+      'Customers',
+      'Workers',
+    ]);
+
+    const more = within(bar).getByRole('button', { name: 'More' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(more);
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+
+    // Choosing an area opens it and closes the More menu.
+    await userEvent.click(within(bar).getByRole('link', { name: 'Garment types' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Garment types' })).toBeInTheDocument();
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(more).toHaveClass('active');
+  });
+
+  it('each area opens in one click and is marked as the current one', async () => {
+    mockFetch(healthy);
+    renderAt('/');
+    const menu = screen.getByRole('navigation', { name: 'Main menu' });
+
+    for (const [label] of AREAS) {
+      await userEvent.click(within(menu).getByRole('link', { name: label }));
+      expect(screen.getByRole('heading', { level: 1, name: label })).toBeInTheDocument();
+      expect(within(menu).getByRole('link', { name: label })).toHaveClass('active');
+      expect(within(menu).getAllByRole('link').filter((link) => link.classList.contains('active'))).toHaveLength(1);
+    }
+  });
+});
+
+describe('unknown address', () => {
+  it('shows "Page not found" with a link back to Home', async () => {
+    mockFetch(healthy);
+    renderAt('/no-such-page');
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Go to Home' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+  });
+});
+
+describe('connection banner', () => {
+  it('stays hidden while the API answers', async () => {
+    const fetchMock = mockFetch(healthy);
+    renderAt('/');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/health', expect.anything()));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it("appears when the server can't be reached, and goes when it is back", async () => {
+    let serverUp = false;
+    mockFetch(() => (serverUp ? healthy() : unreachable()));
+    renderAt('/customers');
+
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent(SERVER_DOWN_MESSAGE);
+    // The page itself is still there.
+    expect(screen.getByRole('heading', { level: 1, name: 'Customers' })).toBeInTheDocument();
+
+    serverUp = true;
+    await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+});
