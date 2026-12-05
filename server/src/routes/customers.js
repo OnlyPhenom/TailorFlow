@@ -193,6 +193,24 @@ router.get('/:id', async (req, res) => {
   res.json({ ...rows[0], family: family.rows, orders: orders.rows, measurements: measurements.rows });
 });
 
+// The details as they were when the form was opened. The edit is saved
+// only if the customer still has them, so two edits made at the same time
+// (two tabs, two phones) can't silently undo each other.
+function original(body, fields) {
+  const value = body.original;
+  const ok =
+    value && typeof value === 'object' && !Array.isArray(value) && fields.every((f) => typeof value[f] === 'string');
+  if (!ok) throw badRequest('The edit must include the details as they were when the form was opened.');
+  return value;
+}
+
+const changed = () =>
+  new HttpError(
+    409,
+    'Someone else changed this customer while you were editing. Load the latest details and make your change again.',
+    { changed: true },
+  );
+
 // Edit. The same checks as registering: a main account needs a name, a
 // valid phone no one else has, and an address; a family member has only a
 // name. The customer id never changes, so their orders, measurements and
@@ -210,7 +228,13 @@ router.put('/:id', async (req, res) => {
     if (text(body.phone, 'Phone', { required: false }) || text(body.address, 'Address', { required: false })) {
       throw badRequest(FAMILY_FIELDS);
     }
-    await query('UPDATE customer SET name = $1 WHERE customer_id = $2', [name, customerId]);
+    const was = original(body, ['name']);
+    const { rowCount } = await query('UPDATE customer SET name = $1 WHERE customer_id = $2 AND name = $3', [
+      name,
+      customerId,
+      was.name,
+    ]);
+    if (rowCount === 0) throw changed();
     return res.json({ customer_id: customerId });
   }
 
@@ -218,17 +242,18 @@ router.put('/:id', async (req, res) => {
   const name = text(body.name, 'Name', { max: 100 });
   const digits = phone(text(body.phone, 'Phone'));
   const address = text(body.address, 'Address', { max: 255 });
+  const was = original(body, ['name', 'phone', 'address']);
 
   const owner = await phoneOwner(digits, customerId);
   if (owner) throw duplicatePhone(owner);
 
   try {
-    await query('UPDATE customer SET name = $1, phone = $2, address = $3 WHERE customer_id = $4', [
-      name,
-      digits,
-      address,
-      customerId,
-    ]);
+    const { rowCount } = await query(
+      `UPDATE customer SET name = $1, phone = $2, address = $3
+       WHERE  customer_id = $4 AND name = $5 AND phone = $6 AND address = $7`,
+      [name, digits, address, customerId, was.name, was.phone, was.address],
+    );
+    if (rowCount === 0) throw changed();
   } catch (error) {
     // Someone else saved the same phone between the check and the update.
     if (error.constraint === 'uq_customer_phone') {
