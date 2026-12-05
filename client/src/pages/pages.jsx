@@ -1,9 +1,9 @@
 // The pages of areas that aren't built yet, and Page not found. Each area's
 // screens are built in its own story and move to their own file
 // (customers.jsx in Epic 2, garment-types.jsx in Epic 3, workers.jsx in Epic 5,
-// orders in Epics 6 and 7); until then the page says so.
+// orders.jsx in Epics 6 and 7); until then the page says so.
 
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 
 import { EmptyState } from '../components/States.jsx';
 
@@ -30,31 +30,18 @@ export function HomePage() {
   );
 }
 
+// The list of orders is built in US-6.3. Booking one works already (US-6.1).
 export function OrdersPage() {
   return (
-    <Page title="Orders">
+    <>
+      <div className="page-header">
+        <h1>Orders</h1>
+        <Link className="button" to="/orders/new">
+          + New order
+        </Link>
+      </div>
       <NotBuiltYet />
-    </Page>
-  );
-}
-
-// The customer profile's New order button leads here until US-6.1 is built.
-function BackToCustomer({ id }) {
-  return (
-    <Link className="button" to={id ? `/customers/${encodeURIComponent(id)}` : '/customers'}>
-      {id ? 'Back to the customer' : 'Go to Customers'}
-    </Link>
-  );
-}
-
-export function NewOrderPage() {
-  const [searchParams] = useSearchParams();
-  return (
-    <Page title="New order">
-      <EmptyState title="Nothing here yet" action={<BackToCustomer id={searchParams.get('customer')} />}>
-        Booking an order is still being built.
-      </EmptyState>
-    </Page>
+    </>
   );
 }
 

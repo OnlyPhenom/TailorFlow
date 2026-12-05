@@ -408,8 +408,9 @@ export function CustomerProfilePage() {
   const { id } = useParams();
   const result = useApi(`/customers/${encodeURIComponent(id)}`);
   const { data, error, reload } = result;
-  // Set by Record measurements after saving (US-4.1).
-  const measured = useLocation().state?.measured;
+  // Set by Record measurements after saving (US-4.1), and by New order
+  // after booking (US-6.1).
+  const { measured, booked } = useLocation().state ?? {};
 
   if (error?.status === 404) return <CustomerNotFound id={id} />;
   if (error) return <ErrorMessage error={error} onRetry={reload} />;
@@ -435,6 +436,11 @@ export function CustomerProfilePage() {
       {measured && (
         <p className="notice" role="status">
           {measured} measurements saved.
+        </p>
+      )}
+      {booked && (
+        <p className="notice" role="status">
+          Order {booked} booked.
         </p>
       )}
       {!isMain && (

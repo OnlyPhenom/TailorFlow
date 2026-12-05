@@ -411,14 +411,6 @@ describe('customer profile: family, orders and measurements', () => {
     expect(screen.getByText('No orders yet.')).toBeInTheDocument();
     expect(screen.getByText('No measurements yet.')).toBeInTheDocument();
   });
-
-  it('New order opens a page that says it is still being built, with a way back', async () => {
-    fakeApi({ customers: [BILAL_FULL] });
-    renderAt('/customers/4');
-    await userEvent.click(await screen.findByRole('link', { name: 'New order' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'New order' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to the customer' })).toHaveAttribute('href', '/customers/4');
-  });
 });
 
 // ---- US-2.4: edit ----------------------------------------------------------
