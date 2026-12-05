@@ -5,6 +5,9 @@
 //                            (sub account) of an existing main account
 //   GET  /api/customers/:id  one customer's profile
 //   PUT  /api/customers/:id  edit a customer's name, phone and address
+//   POST /api/customers/:id/measurements
+//                            record a customer's measurements for one
+//                            garment type (US-4.1)
 //
 // A main account has its own phone (unique) and address. A family member
 // has only a name and uses the main account's phone and address
@@ -14,7 +17,7 @@
 import { Router } from 'express';
 
 import { query } from '../db.js';
-import { badRequest, HttpError, id, notFound, optionalId, phone, requireAll, text } from '../validate.js';
+import { badRequest, HttpError, id, list, notFound, optionalId, phone, requireAll, text, UNITS } from '../validate.js';
 
 const router = Router();
 
@@ -252,6 +255,105 @@ router.put('/:id', async (req, res) => {
     throw error;
   }
   res.json({ customer_id: customerId });
+});
+
+// ---- US-4.1: record measurements -------------------------------------------
+
+// A value left empty on the form is skipped, not saved.
+const isBlank = (value) => value === undefined || value === null || (typeof value === 'string' && !value.trim());
+
+// A measurement's value: a number, or its digits as text ("38.5"), above 0
+// and below 1000 with at most 2 decimals (the column is NUMERIC(5,2)).
+// Messages name the measurement, so the form can show them as they are.
+function measurementValue(value, name) {
+  const numeric =
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' && /^(\d+\.?\d*|\.\d+)$/.test(value.trim()));
+  if (!numeric) {
+    // "-2" is a number, just not one a measurement can be.
+    if (typeof value === 'string' && /^-(\d+\.?\d*|\.\d+)$/.test(value.trim())) {
+      throw badRequest(`${name} must be greater than 0.`);
+    }
+    throw badRequest(`${name} must be a number, like 38.5.`);
+  }
+  const number = Number(typeof value === 'string' ? value.trim() : value);
+  if (number <= 0) throw badRequest(`${name} must be greater than 0.`);
+  if (number >= 1000) throw badRequest(`${name} must be less than 1000.`);
+  if (Math.round(number * 100) / 100 !== number) throw badRequest(`${name} can have at most 2 decimal places.`);
+  return number;
+}
+
+// Left out or empty means inches (the shop's usual unit).
+function measurementUnit(value, name) {
+  if (isBlank(value)) return 'in';
+  const unit = typeof value === 'string' ? value.trim().toLowerCase() : value;
+  if (!UNITS.includes(unit)) throw badRequest(`The unit for ${name} must be in or cm.`);
+  return unit;
+}
+
+// Record a set of measurements for one garment type, all in one call to
+// sp_record_measurements (decision D13). Body:
+//   { "garment_type_id": 2,
+//     "values": [{ "garment_measurement_id": 6, "value": 41.5, "unit": "in" }, ...] }
+// Only that type's measurements can be sent, each once, in any order.
+// Empty values are skipped; at least one is needed. Each value is saved as
+// a new row dated today, so earlier ones stay as history and the profile
+// (vw_latest_measurements) shows the new ones straight away. Family
+// members have measurements of their own.
+router.post('/:id/measurements', async (req, res) => {
+  const customerId = id(req.params.id, 'Customer id');
+  const body = req.body ?? {};
+  const found = await query('SELECT 1 FROM customer WHERE customer_id = $1', [customerId]);
+  if (found.rowCount === 0) throw notFound('Customer');
+
+  const typeId = id(body.garment_type_id, 'Garment type id');
+  const type = await query(
+    `SELECT gt.type_name, gm.garment_measurement_id, gm.measurement_name
+     FROM   garment_type gt
+     LEFT   JOIN garment_measurement gm ON gm.garment_type_id = gt.garment_type_id
+     WHERE  gt.garment_type_id = $1`,
+    [typeId],
+  );
+  if (type.rowCount === 0) throw notFound('Garment type');
+  const typeName = type.rows[0].type_name;
+  const names = new Map(type.rows.map((row) => [row.garment_measurement_id, row.measurement_name]));
+
+  const seen = new Set();
+  const values = [];
+  for (const item of list(body.values, 'Values')) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw badRequest('Each value must name its measurement.');
+    }
+    const measurementId = id(item.garment_measurement_id, 'Measurement id');
+    const name = names.get(measurementId);
+    if (!name) throw badRequest(`Measurement ${measurementId} is not one of the ${typeName} measurements.`);
+    if (seen.has(measurementId)) throw badRequest(`${name} is listed twice.`);
+    seen.add(measurementId);
+    if (isBlank(item.value)) continue;
+    values.push({
+      garment_measurement_id: measurementId,
+      value: measurementValue(item.value, name),
+      unit: measurementUnit(item.unit, name),
+    });
+  }
+  if (values.length === 0) throw badRequest('Enter at least one measurement before saving.');
+
+  try {
+    const { rows } = await query('CALL sp_record_measurements($1, $2::jsonb, NULL)', [
+      customerId,
+      JSON.stringify(values),
+    ]);
+    res.status(201).json({ saved: rows[0].p_saved });
+  } catch (error) {
+    // A measurement was removed from the type (US-3.2) after the check above.
+    if (error.constraint === 'fk_measurement_gm') {
+      throw new HttpError(
+        409,
+        `The ${typeName} measurements were changed while you were filling the form. Load the form again.`,
+      );
+    }
+    throw error;
+  }
 });
 
 export default router;

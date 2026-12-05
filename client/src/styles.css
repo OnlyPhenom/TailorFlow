@@ -667,6 +667,58 @@ main {
   margin: 0;
 }
 
+/* Record measurements: the name, then the value with its own unit. */
+.measure-row {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+.measure-row label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.measure-input {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.measure-input input,
+.measure-input select {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.measure-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+.measure-row.field-invalid input {
+  border-color: var(--warn);
+}
+
+.measure-row .field-error {
+  grid-column: 2;
+}
+
+@media (max-width: 767px) {
+  .measure-row {
+    grid-template-columns: 1fr;
+  }
+
+  .measure-row .field-error {
+    grid-column: 1;
+  }
+}
+
 /* ---- Garment types --------------------------------------------------- */
 
 .group {

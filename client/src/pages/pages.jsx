@@ -38,24 +38,12 @@ export function OrdersPage() {
   );
 }
 
-// The customer profile's buttons lead here until their stories are built:
-// Record measurements (US-4.1) and New order (US-6.1).
+// The customer profile's New order button leads here until US-6.1 is built.
 function BackToCustomer({ id }) {
   return (
     <Link className="button" to={id ? `/customers/${encodeURIComponent(id)}` : '/customers'}>
       {id ? 'Back to the customer' : 'Go to Customers'}
     </Link>
-  );
-}
-
-export function RecordMeasurementsPage() {
-  const { id } = useParams();
-  return (
-    <Page title="Record measurements">
-      <EmptyState title="Nothing here yet" action={<BackToCustomer id={id} />}>
-        Recording measurements is still being built.
-      </EmptyState>
-    </Page>
   );
 }
 
