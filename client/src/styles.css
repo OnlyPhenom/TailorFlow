@@ -497,3 +497,58 @@ main {
 .muted {
   color: var(--muted);
 }
+
+/* ---- Customer profile ------------------------------------------------ */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.section {
+  max-width: 40rem;
+  margin-top: 1.75rem;
+}
+
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.section-header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.badge {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+
+.measure-group h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.measure-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.measure-values dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.measure-values dd {
+  margin: 0;
+}

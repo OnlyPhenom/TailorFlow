@@ -7,7 +7,7 @@ import { MemoryRouter, useNavigate } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import { App } from '../App.jsx';
-import { formatDate, formatPhone, isPhone } from '../format.js';
+import { formatDate, formatMoney, formatPhone, isPhone } from '../format.js';
 import { healthy, json, mockFetch } from '../test/fetch.js';
 
 const BILAL = {
@@ -18,6 +18,9 @@ const BILAL = {
   phone: '03214567890',
   address: 'House 12, Model Town',
   date_registered: '2026-11-05',
+  family: [{ customer_id: 11, name: 'Zain Ahmed', order_count: 0 }],
+  orders: [],
+  measurements: [],
 };
 const ZAIN = {
   customer_id: 11,
@@ -27,6 +30,9 @@ const ZAIN = {
   phone: '03214567890',
   address: 'House 12, Model Town',
   date_registered: '2026-12-05',
+  family: [],
+  orders: [],
+  measurements: [],
 };
 
 // A fake API: GET /customers/:id from `customers`, POST /customers answered
@@ -76,6 +82,13 @@ describe('format helpers', () => {
   it('shows phones as 0321-4567890 and dates as 5 Dec 2026', () => {
     expect(formatPhone('03214567890')).toBe('0321-4567890');
     expect(formatDate('2026-12-05')).toBe('5 Dec 2026');
+  });
+
+  it('shows money as Rs 2,500 or Rs 2,500.50', () => {
+    expect(formatMoney(2500)).toBe('Rs 2,500');
+    expect(formatMoney(2500.5)).toBe('Rs 2,500.50');
+    expect(formatMoney(1234567)).toBe('Rs 1,234,567');
+    expect(formatMoney(0)).toBe('Rs 0');
   });
 
   it('accepts a phone with or without the dash, and nothing else', () => {
@@ -129,7 +142,14 @@ describe('register a customer', () => {
   });
 
   it('saves, then opens the new profile with the phone shown as 0321-4567890', async () => {
-    const hamza = { ...BILAL, customer_id: 12, name: 'Hamza Tariq', phone: '03005550001', date_registered: '2026-12-05' };
+    const hamza = {
+      ...BILAL,
+      customer_id: 12,
+      name: 'Hamza Tariq',
+      phone: '03005550001',
+      date_registered: '2026-12-05',
+      family: [],
+    };
     const { posts } = fakeApi({ customers: [hamza] });
     renderAt('/customers/new');
     await fillIn(userEvent, { name: 'Hamza Tariq', phone: '0300-5550001', address: 'House 12, Model Town' });
@@ -250,6 +270,151 @@ describe('customer profile', () => {
     renderAt('/customers/999');
     expect(await screen.findByRole('heading', { level: 1, name: 'Customer not found' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('link', { name: 'Go to Customers' })).toHaveAttribute('href', '/customers'));
+  });
+});
+
+// ---- US-2.3: profile -------------------------------------------------------
+
+// Bilal with two family members, three orders (newest first, as the API
+// sends them) and measurements for two garment types.
+const BILAL_FULL = {
+  ...BILAL,
+  family: [
+    { customer_id: 13, name: 'Owais Ahmed', order_count: 0 },
+    { customer_id: 11, name: 'Zain Ahmed', order_count: 2 },
+  ],
+  orders: [
+    {
+      order_id: 9,
+      order_type: 'alteration',
+      order_date: '2026-12-01',
+      delivery_date: '2026-12-08',
+      status: 'booked',
+      payment_status: 'unpaid',
+      total_price: 500,
+      number_of_garments: 1,
+    },
+    {
+      order_id: 7,
+      order_type: 'new',
+      order_date: '2026-11-20',
+      delivery_date: '2026-11-30',
+      status: 'stitching',
+      payment_status: 'advance',
+      total_price: 2500.5,
+      number_of_garments: 2,
+    },
+    {
+      order_id: 2,
+      order_type: 'new',
+      order_date: '2026-11-05',
+      delivery_date: '2026-11-15',
+      status: 'delivered',
+      payment_status: 'paid',
+      total_price: 12000,
+      number_of_garments: 3,
+    },
+  ],
+  measurements: [
+    {
+      garment_type_id: 3,
+      type_name: 'Kurta',
+      date_recorded: '2026-11-29',
+      values: [
+        { garment_measurement_id: 11, measurement_name: 'Length', value: 41.25, unit: 'in', date_recorded: '2026-11-29' },
+        { garment_measurement_id: 12, measurement_name: 'Chest', value: 96, unit: 'cm', date_recorded: '2026-11-10' },
+      ],
+    },
+    {
+      garment_type_id: 5,
+      type_name: 'Trouser',
+      date_recorded: '2026-10-05',
+      values: [{ garment_measurement_id: 20, measurement_name: 'Length', value: 38, unit: 'in', date_recorded: '2026-10-05' }],
+    },
+  ],
+};
+
+describe('customer profile: family, orders and measurements', () => {
+  it('has Edit, Record measurements and New order buttons for this customer', async () => {
+    fakeApi({ customers: [BILAL_FULL, ZAIN] });
+    renderAt('/customers/11');
+    await screen.findByRole('heading', { level: 1, name: 'Zain Ahmed' });
+    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/customers/11/edit');
+    expect(screen.getByRole('link', { name: 'Record measurements' })).toHaveAttribute(
+      'href',
+      '/customers/11/measurements/new',
+    );
+    expect(screen.getByRole('link', { name: 'New order' })).toHaveAttribute('href', '/orders/new?customer=11');
+  });
+
+  it('a main account lists its family members, each linked with their number of orders', async () => {
+    fakeApi({ customers: [BILAL_FULL] });
+    renderAt('/customers/4');
+    const family = await screen.findByRole('region', { name: 'Family members' });
+    const items = within(family).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual(['Owais Ahmed0 orders', 'Zain Ahmed2 orders']);
+    expect(within(family).getByRole('link', { name: 'Zain Ahmed' })).toHaveAttribute('href', '/customers/11');
+    expect(within(family).getByRole('link', { name: '+ Add family member' })).toHaveAttribute(
+      'href',
+      '/customers/new?main=4',
+    );
+  });
+
+  it('a family member has no family section', async () => {
+    fakeApi({ customers: [BILAL_FULL, ZAIN] });
+    renderAt('/customers/11');
+    await screen.findByRole('heading', { level: 1, name: 'Zain Ahmed' });
+    expect(screen.queryByRole('region', { name: 'Family members' })).not.toBeInTheDocument();
+  });
+
+  it('lists orders newest first, each with its status, delivery date and payment', async () => {
+    fakeApi({ customers: [BILAL_FULL] });
+    renderAt('/customers/4');
+    const orders = await screen.findByRole('region', { name: 'Orders' });
+    const items = within(orders).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Order 9 (alteration)BookedDelivery 8 Dec 2026 · Unpaid, Rs 500 · Booked 1 Dec 2026',
+      'Order 7StitchingDelivery 30 Nov 2026 · Advance paid, Rs 2,500.50 · Booked 20 Nov 2026',
+      'Order 2DeliveredDelivery 15 Nov 2026 · Paid, Rs 12,000 · Booked 5 Nov 2026',
+    ]);
+  });
+
+  it('shows the latest measurements grouped by garment type, each with its date', async () => {
+    fakeApi({ customers: [BILAL_FULL] });
+    renderAt('/customers/4');
+    const section = await screen.findByRole('region', { name: 'Latest measurements' });
+    expect(within(section).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+      'Kurta · 29 Nov 2026',
+      'Trouser · 5 Oct 2026',
+    ]);
+    const kurta = within(section).getByLabelText('Kurta measurements');
+    expect(within(kurta).getByText('Length').nextSibling).toHaveTextContent(/^41\.25 in$/);
+    // A value older than the rest of its group shows its own date.
+    expect(within(kurta).getByText('Chest').nextSibling).toHaveTextContent('96 cm (10 Nov 2026)');
+    const trouser = within(section).getByLabelText('Trouser measurements');
+    expect(within(trouser).getByText('Length').nextSibling).toHaveTextContent(/^38 in$/);
+  });
+
+  it('says so when there are no family members, orders or measurements yet', async () => {
+    fakeApi({ customers: [{ ...BILAL, family: [] }] });
+    renderAt('/customers/4');
+    expect(await screen.findByText('No family members yet.')).toBeInTheDocument();
+    expect(screen.getByText('No orders yet.')).toBeInTheDocument();
+    expect(screen.getByText('No measurements yet.')).toBeInTheDocument();
+  });
+
+  it('the buttons open pages that say they are still being built, with a way back', async () => {
+    fakeApi({ customers: [BILAL_FULL] });
+    renderAt('/customers/4');
+    await userEvent.click(await screen.findByRole('link', { name: 'Edit' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Edit customer' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Back to the customer' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Record measurements' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Record measurements' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'Back to the customer' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'New order' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'New order' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to the customer' })).toHaveAttribute('href', '/customers/4');
   });
 });
 

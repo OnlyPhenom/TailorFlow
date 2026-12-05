@@ -3,7 +3,7 @@
 // (customers.jsx in Epic 2, garment types in Epic 3, workers in Epic 5,
 // orders in Epics 6 and 7); until then the page says so.
 
-import { Link } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 
 import { EmptyState } from '../components/States.jsx';
 
@@ -50,6 +50,49 @@ export function GarmentTypesPage() {
   return (
     <Page title="Garment types">
       <NotBuiltYet />
+    </Page>
+  );
+}
+
+// The customer profile's buttons lead here until their stories are built:
+// Edit (US-2.4), Record measurements (US-4.1) and New order (US-6.1).
+function BackToCustomer({ id }) {
+  return (
+    <Link className="button" to={id ? `/customers/${encodeURIComponent(id)}` : '/customers'}>
+      {id ? 'Back to the customer' : 'Go to Customers'}
+    </Link>
+  );
+}
+
+export function EditCustomerPage() {
+  const { id } = useParams();
+  return (
+    <Page title="Edit customer">
+      <EmptyState title="Nothing here yet" action={<BackToCustomer id={id} />}>
+        Editing a customer is still being built.
+      </EmptyState>
+    </Page>
+  );
+}
+
+export function RecordMeasurementsPage() {
+  const { id } = useParams();
+  return (
+    <Page title="Record measurements">
+      <EmptyState title="Nothing here yet" action={<BackToCustomer id={id} />}>
+        Recording measurements is still being built.
+      </EmptyState>
+    </Page>
+  );
+}
+
+export function NewOrderPage() {
+  const [searchParams] = useSearchParams();
+  return (
+    <Page title="New order">
+      <EmptyState title="Nothing here yet" action={<BackToCustomer id={searchParams.get('customer')} />}>
+        Booking an order is still being built.
+      </EmptyState>
     </Page>
   );
 }
