@@ -7,9 +7,9 @@ import { SERVER_DOWN_MESSAGE } from './api.js';
 import { App } from './App.jsx';
 import { healthy, json, mockFetch, unreachable } from './test/fetch.js';
 
-// The API as the shell needs it: healthy, and no customers or garment types yet.
-const api = (url) =>
-  url.startsWith('/api/customers') || url.startsWith('/api/garment-types') ? json(200, []) : healthy();
+// The API as the shell needs it: healthy, and no customers, garment types or workers yet.
+const LISTS = ['/api/customers', '/api/garment-types', '/api/workers'];
+const api = (url) => (LISTS.some((path) => url.startsWith(path)) ? json(200, []) : healthy());
 
 function renderAt(path) {
   return render(
@@ -116,12 +116,12 @@ describe('connection banner', () => {
     let serverUp = false;
     mockFetch((url) => (serverUp ? api(url) : unreachable()));
     // A page that loads no data of its own, so the banner is the only alert.
-    renderAt('/workers');
+    renderAt('/orders');
 
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent(SERVER_DOWN_MESSAGE);
     // The page itself is still there.
-    expect(screen.getByRole('heading', { level: 1, name: 'Workers' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Orders' })).toBeInTheDocument();
 
     serverUp = true;
     await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }));

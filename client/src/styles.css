@@ -618,3 +618,45 @@ main {
   border-radius: 999px;
   background: var(--surface);
 }
+
+/* ---- Workers ---------------------------------------------------------- */
+
+.field select {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.field-invalid select {
+  border-color: var(--warn);
+}
+
+.field-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.field-check label {
+  margin: 0;
+  font-weight: 400;
+}
+
+.field-check input {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.notice {
+  max-width: 40rem;
+  margin: 0 0 1rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--ok);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
