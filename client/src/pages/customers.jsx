@@ -1,8 +1,9 @@
 // Customers: search (US-2.2), registering a customer (US-2.1), a
-// customer's profile (US-2.3) and editing a customer (US-2.4).
+// customer's profile (US-2.3) and editing a customer (US-2.4). Recording
+// measurements (US-4.1) is in measurements.jsx.
 
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { api } from '../api.js';
 import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
@@ -220,7 +221,7 @@ export function RegisterCustomerPage() {
   return <RegisterForm main={main.data} />;
 }
 
-function CustomerNotFound({ id }) {
+export function CustomerNotFound({ id }) {
   return (
     <>
       <h1>Customer not found</h1>
@@ -407,6 +408,8 @@ export function CustomerProfilePage() {
   const { id } = useParams();
   const result = useApi(`/customers/${encodeURIComponent(id)}`);
   const { data, error, reload } = result;
+  // Set by Record measurements after saving (US-4.1).
+  const measured = useLocation().state?.measured;
 
   if (error?.status === 404) return <CustomerNotFound id={id} />;
   if (error) return <ErrorMessage error={error} onRetry={reload} />;
@@ -429,6 +432,11 @@ export function CustomerProfilePage() {
           </Link>
         </div>
       </div>
+      {measured && (
+        <p className="notice" role="status">
+          {measured} measurements saved.
+        </p>
+      )}
       {!isMain && (
         <p className="lead">
           Family member of <Link to={`/customers/${data.main_account_id}`}>{data.main_account_name}</Link>. The phone
