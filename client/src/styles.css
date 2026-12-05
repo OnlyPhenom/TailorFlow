@@ -872,3 +872,96 @@ main {
   border-radius: 0 var(--radius) var(--radius) 0;
   background: var(--surface);
 }
+
+/* ---- New order (US-6.1) ------------------------------------------------ */
+
+.order-form {
+  max-width: 44rem;
+}
+
+/* One fabric or one garment: a box of its own inside the form. */
+.order-item {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.order-item .field {
+  margin-bottom: 0.75rem;
+}
+
+.order-item-title,
+.order-garment legend {
+  margin: 0 0 0.4rem;
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+/* A fabric: type and colour side by side, Remove at the end. */
+.order-fabric {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0 0.75rem;
+  align-items: start;
+}
+
+.order-fabric .order-item-title,
+.order-fabric .order-item-error {
+  grid-column: 1 / -1;
+}
+
+.order-fabric .order-item-title {
+  padding: 0;
+}
+
+.order-fabric .order-item-error {
+  margin: 0 0 0.5rem;
+}
+
+.order-remove {
+  margin-top: 1.75rem;
+}
+
+/* Two fields side by side: type and fabric, or the dates. */
+.order-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 0.75rem;
+}
+
+.order-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+  gap: 0 0.75rem;
+}
+
+.order-measurements {
+  margin-bottom: 0.75rem;
+}
+
+.order-measurements .measure-values {
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+}
+
+.warning {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--warn);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--warn-soft);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .order-fabric,
+  .order-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .order-remove {
+    margin-top: 0;
+    justify-self: start;
+  }
+}

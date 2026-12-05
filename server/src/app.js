@@ -8,6 +8,7 @@ import { query } from './db.js';
 import { errorHandler, notFoundRoute } from './errors.js';
 import customers from './routes/customers.js';
 import garmentTypes from './routes/garment-types.js';
+import orders from './routes/orders.js';
 import workers from './routes/workers.js';
 
 export function createApp() {
@@ -25,6 +26,7 @@ export function createApp() {
   // The routes for each area are added here by their own stories.
   app.use('/api/customers', customers);
   app.use('/api/garment-types', garmentTypes);
+  app.use('/api/orders', orders);
   app.use('/api/workers', workers);
 
   app.use('/api', notFoundRoute);

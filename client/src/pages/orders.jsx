@@ -1,0 +1,582 @@
+// Orders: booking a new order (US-6.1).
+//
+// /orders/new                 find the customer by phone or name first
+// /orders/new?customer=<id>   the order form for that customer (the
+//                             profile's New order button opens this)
+
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+
+import { api } from '../api.js';
+import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
+import { formatDate, formatPhone } from '../format.js';
+import { useApi } from '../useApi.js';
+import { CustomerNotFound } from './customers.jsx';
+import { showValue } from './measurements.jsx';
+
+const DATES_WRONG_WAY = 'The delivery date must be on or after the order date.';
+const CHECK_FIELDS = 'Some details are missing or wrong. Each one is marked above.';
+
+const PAYMENTS = [
+  ['unpaid', 'Unpaid'],
+  ['advance', 'Advance paid'],
+  ['paid', 'Paid'],
+];
+
+// Today on this computer, as 'YYYY-MM-DD'.
+function today() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+// The same rules the API uses, with the same messages.
+function checkPrice(typed) {
+  const value = typed.trim();
+  if (!value) return 'Enter the price.';
+  if (/^-(\d+\.?\d*|\.\d+)$/.test(value)) return "The price can't be negative.";
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(value)) return 'The price must be a number, like 4500.';
+  const number = Number(value);
+  if (number >= 100_000_000) return 'The price must be less than 100,000,000.';
+  if (Math.round(number * 100) / 100 !== number) return 'The price can have at most 2 decimal places.';
+  return null;
+}
+
+export function NewOrderPage() {
+  const [searchParams] = useSearchParams();
+  const customerId = searchParams.get('customer');
+  return customerId ? <OrderForCustomer id={customerId} /> : <ChooseCustomer />;
+}
+
+// ---- Choosing the customer ---------------------------------------------------
+
+// The search is kept in the address (?q=...), as on Customers.
+function ChooseCustomer() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searched = searchParams.get('q') ?? '';
+  const [typed, setTyped] = useState(searched);
+  useEffect(() => setTyped(searched), [searched]);
+  const result = useApi(searched ? `/customers?q=${encodeURIComponent(searched)}` : null);
+
+  function submit(event) {
+    event.preventDefault();
+    const q = typed.trim();
+    setSearchParams(q ? { q } : {});
+  }
+
+  return (
+    <>
+      <h1>New order</h1>
+      <p className="lead">
+        Who is the order for? Each family member gets their own order, so choose the person the clothes are for.
+      </p>
+      <form className="search" role="search" onSubmit={submit}>
+        <label htmlFor="order-customer-search">Find the customer by phone number or name</label>
+        <div className="search-row">
+          <input
+            id="order-customer-search"
+            type="search"
+            autoComplete="off"
+            maxLength={100}
+            placeholder="For example 0321 or Bilal"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <button type="submit" className="button">
+            Search
+          </button>
+        </div>
+      </form>
+      {searched && (
+        <Loaded result={result} isEmpty={(rows) => rows.length === 0} empty={<NoCustomer searched={searched} />}>
+          {(rows) => <CustomerChoices rows={rows} />}
+        </Loaded>
+      )}
+    </>
+  );
+}
+
+function NoCustomer({ searched }) {
+  const isPhone = /^[\d\s-]+$/.test(searched) && /\d/.test(searched);
+  const query = isPhone ? { phone: searched.replace(/\s+/g, '') } : { name: searched };
+  return (
+    <EmptyState
+      title="No customer found"
+      action={
+        <Link className="button" to={`/customers/new?${new URLSearchParams(query)}`}>
+          + Register new customer
+        </Link>
+      }
+    >
+      Nothing matches &ldquo;{searched}&rdquo;. Register the customer first, then book the order from their profile.
+    </EmptyState>
+  );
+}
+
+const orderFor = (customerId) => `/orders/new?customer=${customerId}`;
+
+function CustomerChoices({ rows }) {
+  return (
+    <ul className="results" aria-label="Choose the customer">
+      {rows.map((row) => (
+        <li key={row.customer_id} className="result">
+          <div className="result-main">
+            <Link className="result-name" to={orderFor(row.customer_id)}>
+              {row.name}
+            </Link>
+            <span>{formatPhone(row.phone)}</span>
+          </div>
+          {row.main_account_id && <p className="result-note">Family member of {row.main_account_name}</p>}
+          {row.family.length > 0 && (
+            <ul className="family" aria-label={`Family members of ${row.name}`}>
+              {row.family.map((member) => (
+                <li key={member.customer_id}>
+                  <Link to={orderFor(member.customer_id)}>{member.name}</Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---- The order form -----------------------------------------------------------
+
+function OrderForCustomer({ id }) {
+  const customer = useApi(`/customers/${encodeURIComponent(id)}`);
+  const types = useApi('/garment-types');
+
+  if (customer.error?.status === 404) return <CustomerNotFound id={id} />;
+  const error = customer.error ?? types.error;
+  if (error) {
+    return (
+      <ErrorMessage
+        error={error}
+        onRetry={() => {
+          customer.reload();
+          types.reload();
+        }}
+      />
+    );
+  }
+  if (!customer.data || !types.data) return <Loading />;
+
+  const person = customer.data;
+  return (
+    <>
+      <h1>New order</h1>
+      <p className="lead">
+        For <Link to={`/customers/${person.customer_id}`}>{person.name}</Link>
+        {person.main_account_id && ` (family member of ${person.main_account_name})`} ·{' '}
+        <Link to="/orders/new">Choose another customer</Link>
+      </p>
+      {types.data.length === 0 ? (
+        <EmptyState
+          title="No garment types yet"
+          action={
+            <Link className="button" to="/garment-types/new">
+              + Add garment type
+            </Link>
+          }
+        >
+          Add the garment types you make first.
+        </EmptyState>
+      ) : (
+        <OrderForm customer={person} types={types.data} />
+      )}
+    </>
+  );
+}
+
+// Fabrics and garments have a key of their own, so a garment keeps its
+// fabric when another fabric is removed. The API is sent each garment's
+// fabric as its place in the list (fabric_index).
+function OrderForm({ customer, types }) {
+  const navigate = useNavigate();
+  const nextKey = useRef(2);
+  const newKey = () => {
+    nextKey.current += 1;
+    return nextKey.current;
+  };
+  const [fabrics, setFabrics] = useState([{ key: 1, fabric_type: '', color: '' }]);
+  const [garments, setGarments] = useState([{ key: 2, garment_type_id: '', fabric: 1, options: {}, notes: '' }]);
+  const [orderDate, setOrderDate] = useState(today);
+  const [deliveryDate, setDeliveryDate] = useState('');
+  const [price, setPrice] = useState('');
+  const [payment, setPayment] = useState('unpaid');
+  const [errors, setErrors] = useState({});
+  const [saveError, setSaveError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  // Set straight away, so a second click can't book a second order.
+  const busy = useRef(false);
+
+  const changeFabric = (key, changes) =>
+    setFabrics((list) => list.map((fabric) => (fabric.key === key ? { ...fabric, ...changes } : fabric)));
+  const changeGarment = (key, changes) =>
+    setGarments((list) => list.map((garment) => (garment.key === key ? { ...garment, ...changes } : garment)));
+
+  function removeFabric(key) {
+    setFabrics((list) => list.filter((fabric) => fabric.key !== key));
+    // Its garments need another fabric.
+    setGarments((list) => list.map((garment) => (garment.fabric === key ? { ...garment, fabric: '' } : garment)));
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy.current) return;
+
+    const found = {};
+    fabrics.forEach((fabric, index) => {
+      const n = index + 1;
+      if (!fabric.fabric_type.trim()) found[`fabric-${fabric.key}-type`] = `Fabric ${n} type is required.`;
+      if (!fabric.color.trim()) found[`fabric-${fabric.key}-color`] = `Fabric ${n} colour is required.`;
+      if (!garments.some((garment) => garment.fabric === fabric.key)) {
+        const named =
+          fabric.fabric_type.trim() && fabric.color.trim()
+            ? ` (${fabric.fabric_type.trim()}, ${fabric.color.trim()})`
+            : '';
+        found[`fabric-${fabric.key}`] =
+          `Fabric ${n}${named} isn't used by any garment. Choose it for a garment, or remove it.`;
+      }
+    });
+    garments.forEach((garment, index) => {
+      const n = index + 1;
+      if (!garment.garment_type_id) found[`garment-${garment.key}-type`] = `Choose a type for garment ${n}.`;
+      if (!garment.fabric) found[`garment-${garment.key}-fabric`] = `Choose a fabric for garment ${n}.`;
+    });
+    if (!orderDate) found['order-date'] = 'Order date is required.';
+    if (!deliveryDate) found['delivery-date'] = 'Delivery date is required.';
+    else if (orderDate && deliveryDate < orderDate) found['delivery-date'] = DATES_WRONG_WAY;
+    const priceProblem = checkPrice(price);
+    if (priceProblem) found.price = priceProblem;
+
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      setSaveError(new Error(CHECK_FIELDS));
+      return;
+    }
+    setSaveError(null);
+
+    busy.current = true;
+    setSaving(true);
+    try {
+      const { order_id: orderId } = await api('/orders', {
+        method: 'POST',
+        body: {
+          customer_id: customer.customer_id,
+          order_date: orderDate,
+          delivery_date: deliveryDate,
+          total_price: Number(price.trim()),
+          payment_status: payment,
+          fabrics: fabrics.map((fabric) => ({ fabric_type: fabric.fabric_type.trim(), color: fabric.color.trim() })),
+          garments: garments.map((garment) => ({
+            garment_type_id: Number(garment.garment_type_id),
+            fabric_index: fabrics.findIndex((fabric) => fabric.key === garment.fabric),
+            option_ids: Object.values(garment.options).filter(Boolean).map(Number),
+            notes: garment.notes.trim(),
+          })),
+        },
+      });
+      navigate(`/customers/${customer.customer_id}`, { state: { booked: orderId } });
+    } catch (error) {
+      setSaveError(error);
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  const fieldProps = (key) => ({
+    id: key,
+    'aria-invalid': errors[key] ? true : undefined,
+    'aria-describedby': errors[key] ? `${key}-error` : undefined,
+  });
+
+  return (
+    <form className="form order-form" onSubmit={save} noValidate>
+      <fieldset className="group">
+        <legend>Fabrics</legend>
+        <p className="field-hint">The cloth the customer brought. Every fabric must be used by at least one garment.</p>
+        {fabrics.map((fabric, index) => (
+          <div key={fabric.key} className="order-item order-fabric" role="group" aria-label={`Fabric ${index + 1}`}>
+            <p className="order-item-title">Fabric {index + 1}</p>
+            <Field id={`fabric-${fabric.key}-type`} label="Type" error={errors[`fabric-${fabric.key}-type`]}>
+              <input
+                {...fieldProps(`fabric-${fabric.key}-type`)}
+                type="text"
+                maxLength={50}
+                placeholder="For example Lawn"
+                value={fabric.fabric_type}
+                onChange={(event) => changeFabric(fabric.key, { fabric_type: event.target.value })}
+              />
+            </Field>
+            <Field id={`fabric-${fabric.key}-color`} label="Colour" error={errors[`fabric-${fabric.key}-color`]}>
+              <input
+                {...fieldProps(`fabric-${fabric.key}-color`)}
+                type="text"
+                maxLength={30}
+                placeholder="For example White"
+                value={fabric.color}
+                onChange={(event) => changeFabric(fabric.key, { color: event.target.value })}
+              />
+            </Field>
+            {fabrics.length > 1 && (
+              <button
+                type="button"
+                className="button button-secondary button-small order-remove"
+                aria-label={`Remove fabric ${index + 1}`}
+                onClick={() => removeFabric(fabric.key)}
+              >
+                Remove
+              </button>
+            )}
+            {errors[`fabric-${fabric.key}`] && (
+              <p className="field-error order-item-error">
+                {errors[`fabric-${fabric.key}`]}
+              </p>
+            )}
+          </div>
+        ))}
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={() => setFabrics((list) => [...list, { key: newKey(), fabric_type: '', color: '' }])}
+        >
+          + Add fabric
+        </button>
+      </fieldset>
+
+      <fieldset className="group">
+        <legend>Garments</legend>
+        <p className="field-hint">What to make, each from one of the fabrics above.</p>
+        {garments.map((garment, index) => (
+          <GarmentFields
+            key={garment.key}
+            number={index + 1}
+            garment={garment}
+            customer={customer}
+            types={types}
+            fabrics={fabrics}
+            errors={errors}
+            fieldProps={fieldProps}
+            onChange={(changes) => changeGarment(garment.key, changes)}
+            onRemove={
+              garments.length > 1
+                ? () => setGarments((list) => list.filter((other) => other.key !== garment.key))
+                : null
+            }
+          />
+        ))}
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={() =>
+            setGarments((list) => [
+              ...list,
+              { key: newKey(), garment_type_id: '', fabric: fabrics[0]?.key ?? '', options: {}, notes: '' },
+            ])
+          }
+        >
+          + Add garment
+        </button>
+      </fieldset>
+
+      <fieldset className="group">
+        <legend>Dates and payment</legend>
+        <div className="order-pair">
+          <Field id="order-date" label="Order date" error={errors['order-date']}>
+            <input
+              {...fieldProps('order-date')}
+              type="date"
+              value={orderDate}
+              onChange={(event) => setOrderDate(event.target.value)}
+            />
+          </Field>
+          <Field id="delivery-date" label="Delivery date" error={errors['delivery-date']}>
+            <input
+              {...fieldProps('delivery-date')}
+              type="date"
+              min={orderDate || undefined}
+              value={deliveryDate}
+              onChange={(event) => setDeliveryDate(event.target.value)}
+            />
+          </Field>
+          <Field id="price" label="Price (Rs)" error={errors.price}>
+            <input
+              {...fieldProps('price')}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              maxLength={12}
+              placeholder="For example 4500"
+              value={price}
+              onChange={(event) => setPrice(event.target.value)}
+            />
+          </Field>
+          <Field id="payment" label="Payment">
+            <select id="payment" value={payment} onChange={(event) => setPayment(event.target.value)}>
+              {PAYMENTS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      </fieldset>
+
+      {saveError && <ErrorMessage error={saveError} />}
+
+      <div className="form-actions">
+        <button type="submit" className="button" disabled={saving}>
+          {saving ? 'Booking…' : 'Book order'}
+        </button>
+        <Link className="button button-secondary" to={`/customers/${customer.customer_id}`}>
+          Cancel
+        </Link>
+      </div>
+    </form>
+  );
+}
+
+function Field({ id, label, error, children }) {
+  return (
+    <div className={error ? 'field field-invalid' : 'field'}>
+      <label htmlFor={id}>{label}</label>
+      {children}
+      {error && (
+        <p className="field-error" id={`${id}-error`}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// One garment: its type, fabric, design options (at most one per category,
+// decision D2: none at all is fine) and notes. Under the type, the
+// customer's latest measurements for it, or a warning that there are none.
+function GarmentFields({ number, garment, customer, types, fabrics, errors, fieldProps, onChange, onRemove }) {
+  const details = useApi(garment.garment_type_id ? `/garment-types/${garment.garment_type_id}` : null);
+  const prefix = `garment-${garment.key}`;
+  const type = types.find((t) => String(t.garment_type_id) === String(garment.garment_type_id));
+
+  return (
+    <fieldset className="order-item order-garment">
+      <legend>Garment {number}</legend>
+      <div className="order-pair">
+        <Field id={`${prefix}-type`} label="Garment type" error={errors[`${prefix}-type`]}>
+          <select
+            {...fieldProps(`${prefix}-type`)}
+            value={garment.garment_type_id}
+            onChange={(event) => onChange({ garment_type_id: event.target.value, options: {} })}
+          >
+            <option value="">Choose a type</option>
+            {types.map((t) => (
+              <option key={t.garment_type_id} value={t.garment_type_id}>
+                {t.type_name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id={`${prefix}-fabric`} label="Fabric" error={errors[`${prefix}-fabric`]}>
+          <select
+            {...fieldProps(`${prefix}-fabric`)}
+            value={garment.fabric}
+            onChange={(event) => onChange({ fabric: event.target.value ? Number(event.target.value) : '' })}
+          >
+            <option value="">Choose a fabric</option>
+            {fabrics.map((fabric, index) => {
+              const named = [fabric.fabric_type.trim(), fabric.color.trim()].filter(Boolean).join(', ');
+              return (
+                <option key={fabric.key} value={fabric.key}>
+                  Fabric {index + 1}
+                  {named && `: ${named}`}
+                </option>
+              );
+            })}
+          </select>
+        </Field>
+      </div>
+
+      {type && <LatestMeasurements customer={customer} type={type} />}
+
+      {type &&
+        (details.error ? (
+          <ErrorMessage error={details.error} onRetry={details.reload} />
+        ) : !details.data ? (
+          <Loading label="Loading the design options…" />
+        ) : (
+          details.data.categories.length > 0 && (
+            <div className="order-options" role="group" aria-label={`Design options for garment ${number}`}>
+              {details.data.categories.map((category, index) => (
+                <Field key={category.category} id={`${prefix}-option-${index}`} label={category.category}>
+                  <select
+                    id={`${prefix}-option-${index}`}
+                    value={garment.options[category.category] ?? ''}
+                    onChange={(event) =>
+                      onChange({ options: { ...garment.options, [category.category]: event.target.value } })
+                    }
+                  >
+                    <option value="">None</option>
+                    {category.options.map((option) => (
+                      <option key={option.option_id} value={option.option_id}>
+                        {option.option_name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              ))}
+            </div>
+          )
+        ))}
+
+      <Field id={`${prefix}-notes`} label="Notes (optional)">
+        <textarea
+          id={`${prefix}-notes`}
+          rows={2}
+          maxLength={1000}
+          value={garment.notes}
+          onChange={(event) => onChange({ notes: event.target.value })}
+        />
+      </Field>
+      {onRemove && (
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          aria-label={`Remove garment ${number}`}
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+function LatestMeasurements({ customer, type }) {
+  const group = customer.measurements.find((g) => g.garment_type_id === type.garment_type_id);
+  if (!group) {
+    return (
+      <p className="warning">
+        No {type.type_name} measurements recorded for {customer.name} yet. Record them before cutting starts.
+      </p>
+    );
+  }
+  return (
+    <div className="order-measurements">
+      <p className="field-hint">
+        Latest {type.type_name} measurements, last recorded {formatDate(group.date_recorded)}
+      </p>
+      <dl className="measure-values" aria-label={`Latest ${type.type_name} measurements`}>
+        {group.values.map((value) => (
+          <div key={value.garment_measurement_id}>
+            <dt>{value.measurement_name}</dt>
+            <dd>{showValue(value.value, value.unit)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
