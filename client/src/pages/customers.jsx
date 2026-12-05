@@ -80,11 +80,14 @@ function NoMatch({ searched }) {
     );
   }
   const field = looksLikePhone(searched) ? 'phone' : 'name';
+  // Search allows spaces in a phone, but the register form takes only
+  // 03214567890 or 0321-4567890, so the spaces are left out.
+  const value = field === 'phone' ? searched.replace(/\s+/g, '') : searched;
   return (
     <EmptyState
       title="No customer found"
       action={
-        <Link className="button" to={`/customers/new?${new URLSearchParams({ [field]: searched })}`}>
+        <Link className="button" to={`/customers/new?${new URLSearchParams({ [field]: value })}`}>
           + Register new customer
         </Link>
       }
