@@ -356,3 +356,127 @@ test('measurements show only the latest value of each, grouped by garment type w
     },
   ]);
 });
+
+// ---- US-2.4: edit ----------------------------------------------------------
+
+async function put(customerId, body) {
+  const res = await fetch(app.url(`/api/customers/${customerId}`), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+async function stored(customerId) {
+  const { rows } = await pool.query(
+    "SELECT name, phone, address, main_account_id, to_char(date_registered, 'YYYY-MM-DD') AS date_registered FROM customer WHERE customer_id = $1",
+    [customerId],
+  );
+  return rows[0];
+}
+
+test("edits a main account's name, phone and address; the registration date and account type stay", async () => {
+  const customerId = await newCustomer('Before Edit', '03005550201');
+  const before = await stored(customerId);
+  const reply = await put(customerId, {
+    name: ' After Edit ',
+    phone: '0300-5550202',
+    address: 'New address',
+    main_account_id: sample.main_id, // ignored: the account type can't change here
+  });
+  assert.deepEqual(reply, { status: 200, body: { customer_id: customerId } });
+  assert.deepEqual(await stored(customerId), {
+    name: 'After Edit',
+    phone: '03005550202',
+    address: 'New address',
+    main_account_id: null,
+    date_registered: before.date_registered,
+  });
+});
+
+test('a customer can keep their own phone', async () => {
+  const customerId = await newCustomer('Same Phone', '03005550203');
+  assert.equal((await put(customerId, { name: 'Same Phone', phone: '0300-5550203', address: 'Moved' })).status, 200);
+  assert.equal((await stored(customerId)).address, 'Moved');
+});
+
+test('the same checks as registering, and nothing is saved when they fail', async () => {
+  const customerId = await newCustomer('Checked', '03005550204');
+  const before = await stored(customerId);
+  assert.deepEqual(await put(customerId, { name: ' ', phone: '', address: 'x' }), {
+    status: 400,
+    body: { error: 'Name and phone are required.' },
+  });
+  assert.deepEqual(await put(customerId, { name: 'A', phone: '1234', address: 'x' }), {
+    status: 400,
+    body: { error: 'Phone must be 11 digits starting with 03, like 0321-4567890.' },
+  });
+  assert.deepEqual(await stored(customerId), before);
+});
+
+test("a phone another customer has is refused, naming that customer", async () => {
+  const customerId = await newCustomer('Would Clash', '03005550205');
+  const before = await stored(customerId);
+  const { status, body } = await put(customerId, { name: 'Would Clash', phone: sample.phone, address: 'x' });
+  assert.equal(status, 409);
+  assert.deepEqual(body, {
+    error: 'A customer with this phone number already exists.',
+    customer_id: sample.main_id,
+    customer_name: sample.main_name,
+  });
+  assert.deepEqual(await stored(customerId), before);
+});
+
+test("a family member's name can be edited, but not a phone or address of their own", async () => {
+  const created = await post({ main_account_id: sample.main_id, name: 'Old Name' });
+  const memberId = created.body.customer_id;
+  assert.deepEqual(await put(memberId, { name: 'New Name' }), { status: 200, body: { customer_id: memberId } });
+  const { name, phone: ownPhone, address, main_account_id: mainId } = await stored(memberId);
+  assert.deepEqual({ name, ownPhone, address, mainId }, { name: 'New Name', ownPhone: null, address: null, mainId: sample.main_id });
+  assert.deepEqual(await put(memberId, { name: 'X', phone: '03005550206' }), {
+    status: 400,
+    body: { error: "A family member uses the main account's phone and address, so leave them out." },
+  });
+  assert.deepEqual(await put(memberId, { name: '' }), { status: 400, body: { error: 'Name is required.' } });
+  assert.equal((await stored(memberId)).name, 'New Name');
+});
+
+test("the customer's orders, measurements and family stay linked after an edit", async () => {
+  const counts = async () =>
+    (
+      await pool.query(
+        `SELECT (SELECT count(*) FROM orders WHERE customer_id = $1) AS orders,
+                (SELECT count(*) FROM measurement WHERE customer_id = $1) AS measurements,
+                (SELECT count(*) FROM customer WHERE main_account_id = $1) AS family`,
+        [sample.main_id],
+      )
+    ).rows[0];
+  const before = await counts();
+  const profileBefore = (await get(sample.main_id)).body;
+  assert.ok(before.orders > 0 && before.measurements > 0 && before.family > 0);
+
+  const reply = await put(sample.main_id, { name: 'Renamed Main', phone: '03005550207', address: 'Elsewhere' });
+  assert.equal(reply.status, 200);
+
+  assert.deepEqual(await counts(), before);
+  const profileAfter = (await get(sample.main_id)).body;
+  assert.deepEqual(profileAfter.orders, profileBefore.orders);
+  assert.deepEqual(profileAfter.measurements, profileBefore.measurements);
+  assert.deepEqual(profileAfter.family, profileBefore.family);
+  // Family members now show the new phone and the new name.
+  const member = (await get(sample.sub_id)).body;
+  assert.equal(member.phone, '03005550207');
+  assert.equal(member.main_account_name, 'Renamed Main');
+
+  // Put it back, so the sample stays as other tests expect.
+  await put(sample.main_id, { name: sample.main_name, phone: sample.phone, address: sample.address });
+});
+
+test('editing an unknown customer answers 404, and a bad id 400', async () => {
+  assert.deepEqual(await put(999999, { name: 'X', phone: '03005550208', address: 'x' }), {
+    status: 404,
+    body: { error: 'Customer not found.' },
+  });
+  assert.equal((await put('abc', { name: 'X' })).status, 400);
+});
