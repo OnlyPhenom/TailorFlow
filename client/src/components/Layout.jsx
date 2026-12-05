@@ -6,7 +6,7 @@
 // most, plus "More" for the rest. Both menus are in the page; CSS shows
 // the one that fits the screen.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { ConnectionBanner } from './ConnectionBanner.jsx';
@@ -25,10 +25,33 @@ const PHONE_MORE = AREAS.slice(4);
 
 export function Layout() {
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreItem = useRef(null);
+  const moreButton = useRef(null);
   const location = useLocation();
 
   // Close the More menu whenever a new page opens.
   useEffect(() => setMoreOpen(false), [location.pathname]);
+
+  // While the More menu is open, Escape or a tap anywhere else closes it.
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+
+    function onKeyDown(event) {
+      if (event.key !== 'Escape') return;
+      setMoreOpen(false);
+      moreButton.current.focus();
+    }
+    function onPointerDown(event) {
+      if (!moreItem.current.contains(event.target)) setMoreOpen(false);
+    }
+
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [moreOpen]);
 
   const moreActive = PHONE_MORE.some((area) => location.pathname.startsWith(area.to));
 
@@ -67,12 +90,13 @@ export function Layout() {
               </NavLink>
             </li>
           ))}
-          <li className="more">
+          <li className="more" ref={moreItem}>
             <button
+              ref={moreButton}
               type="button"
               className={moreActive ? 'active' : undefined}
               aria-expanded={moreOpen}
-              aria-controls="more-menu"
+              aria-controls={moreOpen ? 'more-menu' : undefined}
               onClick={() => setMoreOpen((open) => !open)}
             >
               More
@@ -81,7 +105,10 @@ export function Layout() {
               <ul id="more-menu" className="more-menu">
                 {PHONE_MORE.map((area) => (
                   <li key={area.to}>
-                    <NavLink to={area.to}>{area.label}</NavLink>
+                    {/* Closes the menu even when this page is already open. */}
+                    <NavLink to={area.to} onClick={() => setMoreOpen(false)}>
+                      {area.label}
+                    </NavLink>
                   </li>
                 ))}
               </ul>
