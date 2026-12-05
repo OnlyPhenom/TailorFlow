@@ -359,7 +359,9 @@ test('the order is saved in one CALL to sp_create_order (decision D13)', async (
   const customerId = await newCustomer('Order Proof');
   // Logs the statement and transaction each new row was inserted by. Other
   // test files add orders at the same time, so only the rows of this
-  // customer's order's transaction are read back.
+  // customer's order's transaction are read back. A log left by a run that
+  // was stopped part-way is removed first.
+  await pool.query('DROP TABLE IF EXISTS test_order_log');
   await pool.query('CREATE TABLE test_order_log (tbl TEXT, new_row JSONB, statement TEXT, xact BIGINT)');
   await pool.query(`
     CREATE FUNCTION test_log_order() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -374,6 +376,7 @@ test('the order is saved in one CALL to sp_create_order (decision D13)', async (
     );
   }
   let reply;
+  let rows;
   try {
     reply = await book(
       order(customerId, {
@@ -392,12 +395,15 @@ test('the order is saved in one CALL to sp_create_order (decision D13)', async (
     for (const table of tables) await pool.query(`DROP TRIGGER test_log_order ON ${table}`);
     await pool.query('DROP FUNCTION test_log_order()');
   }
-  const { rows } = await pool.query(
-    `SELECT tbl, statement, xact FROM test_order_log
-     WHERE xact = (SELECT xact FROM test_order_log WHERE tbl = 'orders' AND (new_row ->> 'customer_id')::int = $1)`,
-    [customerId],
-  );
-  await pool.query('DROP TABLE test_order_log');
+  try {
+    ({ rows } = await pool.query(
+      `SELECT tbl, statement, xact FROM test_order_log
+       WHERE xact = (SELECT xact FROM test_order_log WHERE tbl = 'orders' AND (new_row ->> 'customer_id')::int = $1)`,
+      [customerId],
+    ));
+  } finally {
+    await pool.query('DROP TABLE test_order_log');
+  }
 
   // 1 order, 2 fabrics, 2 garments and 2 options, all from one CALL in one transaction.
   assert.deepEqual(rows.map((r) => r.tbl).sort(), [
