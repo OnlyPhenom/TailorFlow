@@ -15,7 +15,7 @@ const KURTA_LATEST = {
   type_name: 'Kurta',
   date_recorded: '2026-11-20',
   values: [
-    { garment_measurement_id: 11, measurement_name: 'Length', value: 42, unit: 'in', date_recorded: '2026-11-01' },
+    { garment_measurement_id: 11, measurement_name: 'Length', value: 107, unit: 'cm', date_recorded: '2026-11-01' },
     { garment_measurement_id: 12, measurement_name: 'Chest', value: 40.5, unit: 'in', date_recorded: '2026-11-20' },
   ],
 };
@@ -107,9 +107,10 @@ describe('update measurements', () => {
     expect(await screen.findByRole('group', { name: 'Update Kurta measurements' })).toBeInTheDocument();
     expect(screen.getByLabelText('Garment type')).toHaveValue('2');
 
-    expect(input('Length')).toHaveValue('42');
-    expect(unit('Length')).toHaveValue('in');
-    expect(input('Length')).toHaveAccessibleDescription('42 in on 1 Nov 2026 · History');
+    expect(input('Length')).toHaveValue('107');
+    expect(unit('Length')).toHaveValue('cm');
+    expect(input('Length')).toHaveAccessibleDescription('107 cm on 1 Nov 2026 · History');
+    expect(unit('Chest')).toHaveValue('in');
     expect(input('Chest')).toHaveValue('40.5');
     expect(input('Chest')).toHaveAccessibleDescription('40.5 in on 20 Nov 2026 · History');
     // Never measured: empty, inches, no date.
@@ -121,7 +122,7 @@ describe('update measurements', () => {
   it('sends only the values that changed (a new value, a new unit, or one not taken before)', async () => {
     const { posts } = fakeApi();
     await openForm();
-    await userEvent.selectOptions(unit('Length'), 'cm'); // the unit changed
+    await userEvent.selectOptions(unit('Length'), 'in'); // the unit changed
     await userEvent.clear(input('Chest'));
     await userEvent.type(input('Chest'), '41'); // the value changed
     await userEvent.type(input('Sleeve'), '24'); // new
@@ -132,7 +133,7 @@ describe('update measurements', () => {
       {
         garment_type_id: 2,
         values: [
-          { garment_measurement_id: 11, value: 42, unit: 'cm' },
+          { garment_measurement_id: 11, value: 107, unit: 'in' },
           { garment_measurement_id: 12, value: 41, unit: 'in' },
           { garment_measurement_id: 13, value: 24, unit: 'in' },
         ],
@@ -150,8 +151,8 @@ describe('update measurements', () => {
     expect(posts).toEqual([]);
 
     // Changing it back and forth counts as unchanged too.
-    await userEvent.selectOptions(unit('Length'), 'cm');
     await userEvent.selectOptions(unit('Length'), 'in');
+    await userEvent.selectOptions(unit('Length'), 'cm');
     await save();
     expect(posts).toEqual([]);
   });
