@@ -7,7 +7,11 @@
 //   PUT  /api/customers/:id  edit a customer's name, phone and address
 //   POST /api/customers/:id/measurements
 //                            record a customer's measurements for one
-//                            garment type (US-4.1)
+//                            garment type (US-4.1); updating them is the
+//                            same call with the changed values (US-4.2)
+//   GET  /api/customers/:id/measurements/:measurementId
+//                            every value recorded for one of the
+//                            customer's measurements, newest first (US-4.2)
 //
 // A main account has its own phone (unique) and address. A family member
 // has only a name and uses the main account's phone and address
@@ -354,6 +358,41 @@ router.post('/:id/measurements', async (req, res) => {
     }
     throw error;
   }
+});
+
+// ---- US-4.2: the history of one measurement ---------------------------------
+
+// Every value recorded for one measurement (say Kurta chest), newest first,
+// so the first is the one the profile shows. Updating a measurement adds a
+// row and keeps the old ones (decision D4), so nothing here is ever lost.
+router.get('/:id/measurements/:measurementId', async (req, res) => {
+  const customerId = id(req.params.id, 'Customer id');
+  const measurementId = id(req.params.measurementId, 'Measurement id');
+  const customer = await query('SELECT name FROM customer WHERE customer_id = $1', [customerId]);
+  if (customer.rowCount === 0) throw notFound('Customer');
+  const measurement = await query(
+    `SELECT gm.measurement_name, gt.garment_type_id, gt.type_name
+     FROM   garment_measurement gm
+     JOIN   garment_type gt ON gt.garment_type_id = gm.garment_type_id
+     WHERE  gm.garment_measurement_id = $1`,
+    [measurementId],
+  );
+  if (measurement.rowCount === 0) throw notFound('Measurement');
+
+  const values = await query(
+    `SELECT measurement_id, value, unit, date_recorded
+     FROM   measurement
+     WHERE  customer_id = $1 AND garment_measurement_id = $2
+     ORDER  BY date_recorded DESC, measurement_id DESC`,
+    [customerId, measurementId],
+  );
+  res.json({
+    customer_id: customerId,
+    customer_name: customer.rows[0].name,
+    garment_measurement_id: measurementId,
+    ...measurement.rows[0],
+    values: values.rows,
+  });
 });
 
 export default router;

@@ -11,7 +11,7 @@ import {
   RegisterCustomerPage,
 } from './pages/customers.jsx';
 import { AddGarmentTypePage, EditGarmentTypePage, GarmentTypePage, GarmentTypesPage } from './pages/garment-types.jsx';
-import { RecordMeasurementsPage } from './pages/measurements.jsx';
+import { MeasurementHistoryPage, RecordMeasurementsPage } from './pages/measurements.jsx';
 import { HomePage, NewOrderPage, NotFoundPage, OrderPage, OrdersPage } from './pages/pages.jsx';
 import { AddWorkerPage, EditWorkerPage, WorkerPage, WorkersPage } from './pages/workers.jsx';
 
@@ -28,6 +28,7 @@ export function App() {
         <Route path="customers/:id" element={<CustomerProfilePage />} />
         <Route path="customers/:id/edit" element={<EditCustomerPage />} />
         <Route path="customers/:id/measurements/new" element={<RecordMeasurementsPage />} />
+        <Route path="customers/:id/measurements/:measurementId" element={<MeasurementHistoryPage />} />
         <Route path="workers" element={<WorkersPage />} />
         <Route path="workers/new" element={<AddWorkerPage />} />
         <Route path="workers/:id" element={<WorkerPage />} />

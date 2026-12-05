@@ -394,12 +394,14 @@ describe('customer profile: family, orders and measurements', () => {
       'Kurta · 29 Nov 2026',
       'Trouser · 5 Oct 2026',
     ]);
+    // Each name links to its history (US-4.2); the value follows it.
+    const valueOf = (group, name) => within(group).getByText(name).closest('div').querySelector('dd');
     const kurta = within(section).getByLabelText('Kurta measurements');
-    expect(within(kurta).getByText('Length').nextSibling).toHaveTextContent(/^41\.25 in$/);
+    expect(valueOf(kurta, 'Length')).toHaveTextContent(/^41\.25 in$/);
     // A value older than the rest of its group shows its own date.
-    expect(within(kurta).getByText('Chest').nextSibling).toHaveTextContent('96 cm (10 Nov 2026)');
+    expect(valueOf(kurta, 'Chest')).toHaveTextContent('96 cm (10 Nov 2026)');
     const trouser = within(section).getByLabelText('Trouser measurements');
-    expect(within(trouser).getByText('Length').nextSibling).toHaveTextContent(/^38 in$/);
+    expect(valueOf(trouser, 'Length')).toHaveTextContent(/^38 in$/);
   });
 
   it('says so when there are no family members, orders or measurements yet', async () => {
