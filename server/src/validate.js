@@ -2,10 +2,13 @@
 // They throw an HttpError with a message the app can show as it is.
 // The database checks the same rules again with constraints and triggers.
 
+// `details` adds fields to the reply next to `error`, for example the id
+// of the customer who already has a phone number, so the app can link to it.
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, details = {}) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
 

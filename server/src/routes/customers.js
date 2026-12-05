@@ -1,0 +1,104 @@
+// Customers.
+//
+//   POST /api/customers      register a main account, or a family member
+//                            (sub account) of an existing main account
+//   GET  /api/customers/:id  one customer's details
+//
+// A main account has its own phone (unique) and address. A family member
+// has only a name and uses the main account's phone and address
+// (decision D11). The database enforces the same rules with
+// chk_customer_account, uq_customer_phone and trg_customer_rules.
+
+import { Router } from 'express';
+
+import { query } from '../db.js';
+import { badRequest, HttpError, id, notFound, optionalId, phone, text } from '../validate.js';
+
+const router = Router();
+
+const DUPLICATE_PHONE = 'A customer with this phone number already exists.';
+
+// Names every missing field at once: "Phone and address are required."
+function requireAll(fields) {
+  const missing = Object.entries(fields)
+    .filter(([, value]) => !String(value ?? '').trim())
+    .map(([label]) => label);
+  if (missing.length === 0) return;
+  const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}`;
+  const sentence = list.charAt(0).toUpperCase() + list.slice(1);
+  throw badRequest(`${sentence} ${missing.length === 1 ? 'is' : 'are'} required.`);
+}
+
+// The customer who already has this phone, if any.
+async function phoneOwner(digits) {
+  const { rows } = await query('SELECT customer_id, name FROM customer WHERE phone = $1', [digits]);
+  return rows[0];
+}
+
+// 409 with the existing customer, so the app can link to them and offer
+// to add a family member there instead.
+function duplicatePhone(owner) {
+  return new HttpError(409, DUPLICATE_PHONE, { customer_id: owner.customer_id, customer_name: owner.name });
+}
+
+router.post('/', async (req, res) => {
+  const body = req.body ?? {};
+  const mainAccountId = optionalId(body.main_account_id, 'Main account id');
+  if (!mainAccountId) requireAll({ name: body.name, phone: body.phone, address: body.address });
+  const name = text(body.name, 'Name', { max: 100 });
+
+  // A family member: only the name; phone and address come from the main account.
+  if (mainAccountId) {
+    if (text(body.phone, 'Phone', { required: false }) || text(body.address, 'Address', { required: false })) {
+      throw badRequest("A family member uses the main account's phone and address, so leave them out.");
+    }
+    const main = await query('SELECT customer_id FROM customer WHERE customer_id = $1', [mainAccountId]);
+    if (main.rowCount === 0) throw notFound('Main account');
+
+    // trg_customer_rules refuses a family member of a family member (409).
+    const { rows } = await query(
+      'INSERT INTO customer (main_account_id, name) VALUES ($1, $2) RETURNING customer_id',
+      [mainAccountId, name],
+    );
+    return res.status(201).json(rows[0]);
+  }
+
+  const digits = phone(text(body.phone, 'Phone'));
+  const address = text(body.address, 'Address', { max: 255 });
+
+  const owner = await phoneOwner(digits);
+  if (owner) throw duplicatePhone(owner);
+
+  try {
+    const { rows } = await query(
+      'INSERT INTO customer (name, phone, address) VALUES ($1, $2, $3) RETURNING customer_id',
+      [name, digits, address],
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    // Someone else saved the same phone between the check and the insert.
+    if (error.constraint === 'uq_customer_phone') {
+      const winner = await phoneOwner(digits);
+      if (winner) throw duplicatePhone(winner);
+    }
+    throw error;
+  }
+});
+
+// A family member shows the main account's phone and address.
+router.get('/:id', async (req, res) => {
+  const customerId = id(req.params.id, 'Customer id');
+  const { rows } = await query(
+    `SELECT c.customer_id, c.name, c.main_account_id, m.name AS main_account_name,
+            COALESCE(c.phone, m.phone) AS phone, COALESCE(c.address, m.address) AS address,
+            c.date_registered
+     FROM   customer c
+     LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+     WHERE  c.customer_id = $1`,
+    [customerId],
+  );
+  if (rows.length === 0) throw notFound('Customer');
+  res.json(rows[0]);
+});
+
+export default router;

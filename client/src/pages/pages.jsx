@@ -1,5 +1,6 @@
-// One page per area of the menu. Each area's screens are built in its own
-// story (customers in Epic 2, garment types in Epic 3, workers in Epic 5,
+// The pages of areas that aren't built yet, and Page not found. Each area's
+// screens are built in its own story and move to their own file
+// (customers.jsx in Epic 2, garment types in Epic 3, workers in Epic 5,
 // orders in Epics 6 and 7); until then the page says so.
 
 import { Link } from 'react-router';
@@ -32,14 +33,6 @@ export function HomePage() {
 export function OrdersPage() {
   return (
     <Page title="Orders">
-      <NotBuiltYet />
-    </Page>
-  );
-}
-
-export function CustomersPage() {
-  return (
-    <Page title="Customers">
       <NotBuiltYet />
     </Page>
   );

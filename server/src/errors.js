@@ -8,7 +8,7 @@
 import { HttpError } from './validate.js';
 
 const CONSTRAINT_MESSAGES = {
-  uq_customer_phone: 'A customer with this phone number is already registered.',
+  uq_customer_phone: 'A customer with this phone number already exists.',
   uq_worker_phone: 'A worker with this phone number already exists.',
   uq_garment_type_name: 'A garment type with this name already exists.',
   uq_gm_type_name: 'This garment type already has a measurement with that name.',
@@ -65,7 +65,7 @@ export function notFoundRoute(req, res) {
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
   if (err instanceof HttpError) {
-    return res.status(err.status).json({ error: err.message });
+    return res.status(err.status).json({ ...err.details, error: err.message });
   }
 
   if (err.type === 'entity.parse.failed') {

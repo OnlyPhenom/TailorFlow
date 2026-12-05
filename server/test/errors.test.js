@@ -58,7 +58,7 @@ test('a duplicate value answers 409 with a plain message', async () => {
   );
   const res = reply(error);
   assert.equal(res.statusCode, 409);
-  assert.equal(res.body.error, 'A customer with this phone number is already registered.');
+  assert.equal(res.body.error, 'A customer with this phone number already exists.');
 });
 
 test('a family member given their own phone answers 400 with a plain message', async () => {

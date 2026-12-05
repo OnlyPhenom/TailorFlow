@@ -6,6 +6,7 @@ import express from 'express';
 
 import { query } from './db.js';
 import { errorHandler, notFoundRoute } from './errors.js';
+import customers from './routes/customers.js';
 
 export function createApp() {
   const app = express();
@@ -20,6 +21,7 @@ export function createApp() {
   });
 
   // The routes for each area are added here by their own stories.
+  app.use('/api/customers', customers);
 
   app.use('/api', notFoundRoute);
   app.use(errorHandler);

@@ -8,11 +8,14 @@
 //
 // Paths are relative to /api, for example api('/customers?q=0321').
 
+// `data` is the whole reply, for replies that carry more than the message,
+// such as the customer who already has a phone number.
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, data = {}) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -75,7 +78,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   reportConnection({ up: true });
 
   if (!response.ok) {
-    throw new ApiError(data.error, response.status);
+    throw new ApiError(data.error, response.status, data);
   }
   return data;
 }
