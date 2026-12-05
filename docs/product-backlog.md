@@ -139,7 +139,7 @@ One continuous run to the deadline (decision D14). Phases set the order in which
 
 | Phase | Goal | Cards |
 | --- | --- | --- |
-| 1. Foundation | Workflow, CI and a database that meets the brief | US-0.1 to 0.3, US-1.1 to 1.6, US-9.3, US-9.4 (draft) |
+| 1. Foundation | Workflow, CI and a database that meets the brief | US-0.1 to 0.3, US-1.1 to 1.7, US-9.3, US-9.4 (draft) |
 | 2. People and setup | Shell, customers, measurements, garment types, workers | US-0.4, Epics 2, 3, 4, 5 |
 | 3. Orders | Orders, garment work and the home screen | Epics 6, 7, 8 |
 | 4. Wrap-up | Report, videos, ZIP, bug fixes | US-9.1, 9.2, 9.5 to 9.9 |
@@ -243,6 +243,14 @@ As the team, we want a script that tries to break every rule so that we can prov
 - [ ] `rule_checks.sql` runs inside a transaction that is rolled back, so the data is unchanged
 - [ ] At least one check for every criterion in US-1.1 to US-1.3
 - [ ] Every check passes, and the script runs in CI
+
+**US-1.7: Every fabric is used by at least one garment**
+As the tailor, I want the database to refuse a fabric that no garment is made from so that an order never lists cloth that isn't being used.
+*Brief: 3 (triggers). Report §4 (R5). Found while writing report section 4 (US-9.3): `sp_create_order` checked this only when an order was created.*
+- [ ] A fabric's last garment can't be removed, or moved to another fabric, unless the fabric is removed too
+- [ ] A fabric can't be added to an order without a garment made from it
+- [ ] The rule is checked when the change is saved, so a fabric and its garment can be added (or removed) together, and `sp_create_order` still works
+- [ ] Rule checks prove each case, and the note on R5 in report section 4.2 is updated
 
 ### Epic 2: Customers (Web app)
 
