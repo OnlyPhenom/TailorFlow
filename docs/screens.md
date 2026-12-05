@@ -14,7 +14,7 @@ The app runs at <http://localhost:5173> while `npm run dev` is running in `clien
 
 Each area opens in one click from the menu (one tap on a phone, two for an area under **More**). On a phone the More menu closes as soon as a page is chosen, when Escape is pressed, or when the tailor taps anywhere else.
 
-**Connection banner.** When the app opens it asks the API whether it is up (`GET /api/health`). If the API can't be reached, or the API can't reach the database, a banner appears: "**No connection.** Can't reach the TailorFlow server. Check that it is running, then try again." When the database is the problem, the message is the API's own, for example "Can't reach the database. Check that PostgreSQL is running." The banner has a **Try again** button. After that, every request the app makes keeps the banner up to date: it appears when a request can't get through and goes as soon as one does. The page underneath stays visible.
+**Connection banner.** When the app opens it asks the API whether it is up (`GET /api/health`). If the API can't be reached, or the API can't reach the database, a banner appears: "**No connection.** Can't reach the TailorFlow server. Check that it is running, then try again." When the database is the problem, the message is the API's own, for example "Can't reach the database. Check server/.env and that PostgreSQL is running." The banner has a **Try again** button. After that, every request the app makes keeps the banner up to date: it appears when a request can't get through and goes as soon as one does. The page underneath stays visible.
 
 ## Shared states
 
