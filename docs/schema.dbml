@@ -1,0 +1,107 @@
+// TailorFlow relational schema (report section 5.1), in DBML.
+// Paste this file into https://dbdiagram.io to draw the diagram.
+// It must match database/tailorflow.sql; the script is the source of truth.
+
+Table customer {
+  customer_id int [pk, increment]
+  main_account_id int [note: 'sub accounts only']
+  name varchar(100) [not null]
+  phone varchar(11) [unique, note: 'main accounts only']
+  address varchar(255) [note: 'main accounts only']
+  date_registered date [not null, default: `CURRENT_DATE`]
+}
+
+Table worker {
+  worker_id int [pk, increment]
+  name varchar(100) [not null]
+  phone varchar(11) [not null, unique]
+  role varchar(20) [not null, note: 'cutter, stitcher, embroiderer or finisher']
+  available boolean [not null, default: true]
+}
+
+Table garment_type {
+  garment_type_id int [pk, increment]
+  type_name varchar(50) [not null, unique, note: 'unique regardless of capitals']
+}
+
+Table garment_measurement {
+  garment_measurement_id int [pk, increment]
+  garment_type_id int [not null]
+  measurement_name varchar(50) [not null]
+
+  indexes {
+    (garment_type_id, measurement_name) [unique, name: 'uq_gm_type_name']
+  }
+}
+
+Table customization_option {
+  option_id int [pk, increment]
+  garment_type_id int [not null]
+  category varchar(50) [not null]
+  option_name varchar(50) [not null]
+
+  indexes {
+    (garment_type_id, category, option_name) [unique, name: 'uq_co_type_cat_name']
+  }
+}
+
+Table orders {
+  order_id int [pk, increment]
+  customer_id int [not null]
+  original_order_id int [note: 'alterations only']
+  order_type varchar(10) [not null, default: 'new']
+  order_date date [not null, default: `CURRENT_DATE`]
+  delivery_date date [not null]
+  total_price numeric(10,2) [not null, default: 0]
+  number_of_garments int [not null, default: 0, note: 'kept equal to the garment count by a trigger']
+  status varchar(10) [not null, default: 'booked']
+  payment_status varchar(10) [not null, default: 'unpaid']
+}
+
+Table fabric {
+  fabric_id int [pk, increment]
+  order_id int [not null]
+  fabric_type varchar(50) [not null]
+  color varchar(30) [not null]
+}
+
+Table garment {
+  garment_id int [pk, increment]
+  fabric_id int [not null]
+  garment_type_id int [not null]
+  worker_id int
+  status varchar(12) [not null, default: 'not_started']
+  notes text
+}
+
+Table garment_customization {
+  garment_id int [not null]
+  option_id int [not null]
+
+  indexes {
+    (garment_id, option_id) [pk]
+  }
+}
+
+Table measurement {
+  measurement_id int [pk, increment]
+  customer_id int [not null]
+  garment_measurement_id int [not null]
+  value numeric(5,2) [not null]
+  unit varchar(2) [not null, default: 'in']
+  date_recorded date [not null, default: `CURRENT_DATE`]
+}
+
+Ref fk_customer_main: customer.main_account_id > customer.customer_id
+Ref fk_orders_customer: orders.customer_id > customer.customer_id
+Ref fk_orders_original: orders.original_order_id > orders.order_id
+Ref fk_fabric_order: fabric.order_id > orders.order_id
+Ref fk_garment_fabric: garment.fabric_id > fabric.fabric_id
+Ref fk_garment_type: garment.garment_type_id > garment_type.garment_type_id
+Ref fk_garment_worker: garment.worker_id > worker.worker_id
+Ref fk_gm_garment_type: garment_measurement.garment_type_id > garment_type.garment_type_id
+Ref fk_co_garment_type: customization_option.garment_type_id > garment_type.garment_type_id
+Ref fk_gc_garment: garment_customization.garment_id > garment.garment_id [delete: cascade]
+Ref fk_gc_option: garment_customization.option_id > customization_option.option_id
+Ref fk_measurement_cust: measurement.customer_id > customer.customer_id
+Ref fk_measurement_gm: measurement.garment_measurement_id > garment_measurement.garment_measurement_id
