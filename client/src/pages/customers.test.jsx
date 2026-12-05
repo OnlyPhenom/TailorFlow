@@ -454,7 +454,16 @@ describe('edit a customer', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Bilal Ahmed' })).toBeInTheDocument();
     expect(puts).toEqual([
-      { id: 4, body: { name: 'Bilal Ahmed', phone: '0333-1112223', address: 'Flat 3, Gulberg' } },
+      {
+        id: 4,
+        body: {
+          name: 'Bilal Ahmed',
+          phone: '0333-1112223',
+          address: 'Flat 3, Gulberg',
+          // What the form started with, so a change made meanwhile is noticed.
+          original: { name: 'Bilal Ahmed', phone: '03214567890', address: 'House 12, Model Town' },
+        },
+      },
     ]);
     expect(screen.getByText('0333-1112223')).toBeInTheDocument();
     expect(screen.getByText('Flat 3, Gulberg')).toBeInTheDocument();
@@ -517,7 +526,50 @@ describe('edit a customer', () => {
     await userEvent.clear(name);
     await userEvent.type(name, 'Zain Bilal');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(puts).toEqual([{ id: 11, body: { name: 'Zain Bilal' } }]));
+    await waitFor(() =>
+      expect(puts).toEqual([{ id: 11, body: { name: 'Zain Bilal', original: { name: 'Zain Ahmed' } } }]),
+    );
+  });
+
+  it('if someone else changed the customer meanwhile, it says so and loads the latest details', async () => {
+    const customers = [BILAL, ZAIN];
+    let refuse = true;
+    const { puts } = fakeApi({
+      customers,
+      onPut: (id) => {
+        if (!refuse) return json(200, { customer_id: id });
+        refuse = false;
+        // Another tab saved a new address after this form was opened.
+        customers[0] = { ...BILAL, address: 'Saved in another tab' };
+        return json(409, {
+          error:
+            'Someone else changed this customer while you were editing. Load the latest details and make your change again.',
+          changed: true,
+        });
+      },
+    });
+    renderAt('/customers/4/edit');
+    const name = await screen.findByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Bilal A.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Someone else changed this customer while you were editing.');
+    await userEvent.click(within(alert).getByRole('button', { name: 'Load the latest details' }));
+
+    // The form starts again with what is saved now.
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveValue('Saved in another tab'));
+    expect(screen.getByLabelText('Name')).toHaveValue('Bilal Ahmed');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1].body.original).toEqual({
+      name: 'Bilal Ahmed',
+      phone: '03214567890',
+      address: 'Saved in another tab',
+    });
   });
 
   it('an unknown customer shows "Customer not found"', async () => {

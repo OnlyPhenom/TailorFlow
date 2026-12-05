@@ -241,11 +241,24 @@ export function EditCustomerPage() {
   if (error?.status === 404) return <CustomerNotFound id={id} />;
   if (error) return <ErrorMessage error={error} onRetry={reload} />;
   if (!data) return <Loading />;
-  return <RegisterForm customer={data} />;
+  // Loading the latest details starts the form again with them.
+  return <RegisterForm key={`${data.name}|${data.phone}|${data.address}`} customer={data} onReload={reload} />;
+}
+
+// The reply when someone else saved a change after this form was opened.
+function ChangedMeanwhile({ error, onReload }) {
+  return (
+    <div className="state state-error" role="alert">
+      <p className="state-text">{error.message}</p>
+      <button type="button" className="button" onClick={onReload}>
+        Load the latest details
+      </button>
+    </div>
+  );
 }
 
 // Registers a customer, adds a family member to `main`, or edits `customer`.
-function RegisterForm({ main, customer, initial = {} }) {
+function RegisterForm({ main, customer, initial = {}, onReload }) {
   const navigate = useNavigate();
   const isFamilyMember = Boolean(main) || Boolean(customer?.main_account_id);
   const [fields, setFields] = useState(
@@ -282,7 +295,17 @@ function RegisterForm({ main, customer, initial = {} }) {
         ? { name: fields.name }
         : { name: fields.name, phone: fields.phone, address: fields.address };
       const saved = customer
-        ? await api(`/customers/${customer.customer_id}`, { method: 'PUT', body: details })
+        ? await api(`/customers/${customer.customer_id}`, {
+            method: 'PUT',
+            // What the form started with, so the API can refuse the edit
+            // if someone else changed the customer in the meantime.
+            body: {
+              ...details,
+              original: isFamilyMember
+                ? { name: customer.name }
+                : { name: customer.name, phone: customer.phone, address: customer.address },
+            },
+          })
         : await api('/customers', { method: 'POST', body: main ? { main_account_id: main.customer_id, ...details } : details });
       navigate(`/customers/${saved.customer_id}`);
     } catch (error) {
@@ -338,7 +361,9 @@ function RegisterForm({ main, customer, initial = {} }) {
           </>
         )}
 
-        {saveError?.data?.customer_id ? (
+        {saveError?.data?.changed ? (
+          <ChangedMeanwhile error={saveError} onReload={onReload} />
+        ) : saveError?.data?.customer_id ? (
           <DuplicatePhone error={saveError} editing={Boolean(customer)} />
         ) : (
           saveError && <ErrorMessage error={saveError} />
