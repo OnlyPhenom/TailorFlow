@@ -7,8 +7,9 @@ import { SERVER_DOWN_MESSAGE } from './api.js';
 import { App } from './App.jsx';
 import { healthy, json, mockFetch, unreachable } from './test/fetch.js';
 
-// The API as the shell needs it: healthy, and no customers yet.
-const api = (url) => (url.startsWith('/api/customers') ? json(200, []) : healthy());
+// The API as the shell needs it: healthy, and no customers or garment types yet.
+const api = (url) =>
+  url.startsWith('/api/customers') || url.startsWith('/api/garment-types') ? json(200, []) : healthy();
 
 function renderAt(path) {
   return render(
@@ -59,7 +60,7 @@ describe('menu', () => {
   });
 
   it('More closes with Escape, with a tap anywhere else, and when the open page is chosen again', async () => {
-    mockFetch(healthy);
+    mockFetch(api);
     renderAt('/garment-types');
     const bar = screen.getByRole('navigation', { name: 'Phone menu' });
     const more = within(bar).getByRole('button', { name: 'More' });
