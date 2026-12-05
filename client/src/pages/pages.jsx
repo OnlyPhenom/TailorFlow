@@ -70,6 +70,26 @@ export function NewOrderPage() {
   );
 }
 
+// A worker's garments link to their order (US-5.3). The order page itself
+// is built in US-6.4.
+export function OrderPage() {
+  const { id } = useParams();
+  return (
+    <Page title={`Order ${id}`}>
+      <EmptyState
+        title="Nothing here yet"
+        action={
+          <Link className="button" to="/orders">
+            Go to Orders
+          </Link>
+        }
+      >
+        The order page is still being built.
+      </EmptyState>
+    </Page>
+  );
+}
+
 // Any address the app doesn't know.
 export function NotFoundPage() {
   return (

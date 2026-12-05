@@ -15,10 +15,11 @@ import {
   HomePage,
   NewOrderPage,
   NotFoundPage,
+  OrderPage,
   OrdersPage,
   RecordMeasurementsPage,
 } from './pages/pages.jsx';
-import { AddWorkerPage, WorkersPage } from './pages/workers.jsx';
+import { AddWorkerPage, EditWorkerPage, WorkerPage, WorkersPage } from './pages/workers.jsx';
 
 export function App() {
   return (
@@ -27,6 +28,7 @@ export function App() {
         <Route index element={<HomePage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="orders/new" element={<NewOrderPage />} />
+        <Route path="orders/:id" element={<OrderPage />} />
         <Route path="customers" element={<CustomersPage />} />
         <Route path="customers/new" element={<RegisterCustomerPage />} />
         <Route path="customers/:id" element={<CustomerProfilePage />} />
@@ -34,6 +36,8 @@ export function App() {
         <Route path="customers/:id/measurements/new" element={<RecordMeasurementsPage />} />
         <Route path="workers" element={<WorkersPage />} />
         <Route path="workers/new" element={<AddWorkerPage />} />
+        <Route path="workers/:id" element={<WorkerPage />} />
+        <Route path="workers/:id/edit" element={<EditWorkerPage />} />
         <Route path="garment-types" element={<GarmentTypesPage />} />
         <Route path="garment-types/new" element={<AddGarmentTypePage />} />
         <Route path="garment-types/:id" element={<GarmentTypePage />} />

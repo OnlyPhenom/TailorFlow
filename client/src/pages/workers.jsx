@@ -1,12 +1,12 @@
-// Workers: searching the list (US-5.2) and adding a worker (US-5.1). A
-// worker's details and editing come in US-5.3.
+// Workers: searching the list (US-5.2), adding a worker (US-5.1), and a
+// worker's page with their current garments, and editing them (US-5.3).
 
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { api } from '../api.js';
-import { EmptyState, ErrorMessage, Loaded } from '../components/States.jsx';
-import { formatPhone, isPhone } from '../format.js';
+import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
+import { formatDate, formatPhone, isPhone } from '../format.js';
 import { useApi } from '../useApi.js';
 
 const ROLES = [
@@ -22,6 +22,13 @@ const AVAILABILITY = [
   ['true', 'Available'],
   ['false', 'Unavailable'],
 ];
+
+const GARMENT_STATUS = {
+  not_started: 'Not started',
+  cutting: 'Cutting',
+  stitching: 'Stitching',
+  completed: 'Completed',
+};
 
 const PHONE_FORMAT = 'Phone must be 11 digits starting with 03, like 0321-4567890.';
 
@@ -167,7 +174,9 @@ function Results({ rows, filtering }) {
       <ul className="results" aria-label="Workers">
         {rows.map((worker) => (
           <li key={worker.worker_id} className="result result-main">
-            <span className="result-name">{worker.name}</span>
+            <Link className="result-name" to={`/workers/${worker.worker_id}`}>
+              {worker.name}
+            </Link>
             <span>{formatPhone(worker.phone)}</span>
             <span className="muted">{roleLabel(worker.role)}</span>
             <span>{garments(worker.current_garments)}</span>
@@ -179,7 +188,7 @@ function Results({ rows, filtering }) {
   );
 }
 
-// ---- Add -------------------------------------------------------------------
+// ---- Add and edit --------------------------------------------------------
 
 // The checks the API makes too, done here first so the tailor sees every
 // problem at once, next to its field.
@@ -215,10 +224,95 @@ function Field({ id, label, hint, error, children }) {
 
 export function AddWorkerPage() {
   const navigate = useNavigate();
-  const [fields, setFields] = useState({ name: '', phone: '', role: '', available: true });
+  return (
+    <>
+      <h1>Add a worker</h1>
+      <WorkerForm
+        start={{ name: '', phone: '', role: '', available: true }}
+        cancelTo="/workers"
+        onSave={async (fields) => {
+          await api('/workers', { method: 'POST', body: fields });
+          navigate('/workers', { state: { added: fields.name.trim() } });
+        }}
+      />
+    </>
+  );
+}
+
+function WorkerNotFound({ id }) {
+  return (
+    <>
+      <h1>Worker not found</h1>
+      <EmptyState
+        title={`There is no worker ${id}.`}
+        action={
+          <Link className="button" to="/workers">
+            Go to Workers
+          </Link>
+        }
+      />
+    </>
+  );
+}
+
+// The same form as adding, filled in with the worker's details.
+export function EditWorkerPage() {
+  const { id } = useParams();
+  const { data, error, reload } = useApi(`/workers/${encodeURIComponent(id)}`);
+
+  if (error?.status === 404) return <WorkerNotFound id={id} />;
+  if (error) return <ErrorMessage error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  // Loading the latest details starts the form again with them.
+  return <EditForm key={`${data.name}|${data.phone}|${data.role}|${data.available}`} worker={data} onReload={reload} />;
+}
+
+function EditForm({ worker, onReload }) {
+  const navigate = useNavigate();
+  const { worker_id: workerId, name, phone, role, available } = worker;
+  return (
+    <>
+      <h1>Edit {name}</h1>
+      <WorkerForm
+        start={{ name, phone: formatPhone(phone), role, available }}
+        garmentCount={worker.garments.length}
+        cancelTo={`/workers/${workerId}`}
+        onReload={onReload}
+        onSave={async (fields) => {
+          await api(`/workers/${workerId}`, {
+            method: 'PUT',
+            // What the form started with, so the API can refuse the edit
+            // if someone else changed the worker in the meantime.
+            body: { ...fields, original: { name, phone, role, available } },
+          });
+          navigate(`/workers/${workerId}`, { state: { saved: true } });
+        }}
+      />
+    </>
+  );
+}
+
+// The reply when someone else saved a change after this form was opened.
+function ChangedMeanwhile({ error, onReload }) {
+  return (
+    <div className="state state-error" role="alert">
+      <p className="state-text">{error.message}</p>
+      <button type="button" className="button" onClick={onReload}>
+        Load the latest details
+      </button>
+    </div>
+  );
+}
+
+// Name, phone, role and availability, for adding (US-5.1) or editing
+// (US-5.3). `onSave(fields)` sends them; if it throws, the reply is shown.
+function WorkerForm({ start, garmentCount = 0, cancelTo, onSave, onReload }) {
+  const [fields, setFields] = useState(start);
   const [errors, setErrors] = useState({});
   const [saveError, setSaveError] = useState(null);
   const [saving, setSaving] = useState(false);
+  // Set straight away, so a second click can't send a second request
+  // before the button has turned grey.
   const busy = useRef(false);
 
   const change = (event) => setFields({ ...fields, [event.target.name]: event.target.value });
@@ -235,8 +329,7 @@ export function AddWorkerPage() {
     busy.current = true;
     setSaving(true);
     try {
-      await api('/workers', { method: 'POST', body: fields });
-      navigate('/workers', { state: { added: fields.name.trim() } });
+      await onSave(fields);
     } catch (error) {
       setSaveError(error);
       busy.current = false;
@@ -244,68 +337,152 @@ export function AddWorkerPage() {
     }
   }
 
+  // Marking someone unavailable who has garments: say what happens to them.
+  const keepsGarments = !fields.available && garmentCount > 0;
+
   return (
-    <>
-      <h1>Add a worker</h1>
-      <form className="form" onSubmit={save} noValidate>
-        <Field id="name" label="Name" error={errors.name}>
-          {(props) => <input {...props} name="name" autoComplete="off" maxLength={100} value={fields.name} onChange={change} />}
-        </Field>
-        <Field id="phone" label="Phone" hint="For example 0321-4567890" error={errors.phone}>
-          {(props) => (
-            <input
-              {...props}
-              name="phone"
-              type="tel"
-              inputMode="tel"
-              autoComplete="off"
-              maxLength={12}
-              value={fields.phone}
-              onChange={change}
-            />
-          )}
-        </Field>
-        <Field id="role" label="Role" error={errors.role}>
-          {(props) => (
-            <select {...props} name="role" value={fields.role} onChange={change}>
-              <option value="">Choose a role</option>
-              {ROLES.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <div className="field field-check">
+    <form className="form" onSubmit={save} noValidate>
+      <Field id="name" label="Name" error={errors.name}>
+        {(props) => <input {...props} name="name" autoComplete="off" maxLength={100} value={fields.name} onChange={change} />}
+      </Field>
+      <Field id="phone" label="Phone" hint="For example 0321-4567890" error={errors.phone}>
+        {(props) => (
+          <input
+            {...props}
+            name="phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            maxLength={12}
+            value={fields.phone}
+            onChange={change}
+          />
+        )}
+      </Field>
+      <Field id="role" label="Role" error={errors.role}>
+        {(props) => (
+          <select {...props} name="role" value={fields.role} onChange={change}>
+            <option value="">Choose a role</option>
+            {ROLES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <div className="field">
+        <div className="field-check">
           <input
             id="available"
             type="checkbox"
             checked={fields.available}
+            aria-describedby={keepsGarments ? 'available-note' : undefined}
             onChange={(event) => setFields({ ...fields, available: event.target.checked })}
           />
           <label htmlFor="available">Available for new work</label>
         </div>
-
-        {saveError?.data?.worker_id ? (
-          <div className="state state-error" role="alert">
-            <p className="state-text">
-              {saveError.message} It belongs to {saveError.data.worker_name}.
-            </p>
-          </div>
-        ) : (
-          saveError && <ErrorMessage error={saveError} />
+        {keepsGarments && (
+          <p className="field-hint" id="available-note">
+            They keep the {garmentCount} garment{garmentCount === 1 ? '' : 's'} they have now, but won&apos;t be
+            offered new ones.
+          </p>
         )}
+      </div>
 
-        <div className="form-actions">
-          <button type="submit" className="button" disabled={saving}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-          <Link className="button button-secondary" to="/workers">
-            Cancel
-          </Link>
+      {saveError?.data?.changed ? (
+        <ChangedMeanwhile error={saveError} onReload={onReload} />
+      ) : saveError?.data?.worker_id ? (
+        <div className="state state-error" role="alert">
+          <p className="state-text">
+            {saveError.message} It belongs to{' '}
+            <Link to={`/workers/${saveError.data.worker_id}`}>{saveError.data.worker_name}</Link>.
+          </p>
         </div>
-      </form>
+      ) : (
+        saveError && <ErrorMessage error={saveError} />
+      )}
+
+      <div className="form-actions">
+        <button type="submit" className="button" disabled={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+        <Link className="button button-secondary" to={cancelTo}>
+          Cancel
+        </Link>
+      </div>
+    </form>
+  );
+}
+
+// ---- Worker page ---------------------------------------------------------
+
+// One worker: their details and the garments they are working on now, each
+// linking to its order (US-5.3).
+export function WorkerPage() {
+  const { id } = useParams();
+  const { data, error, reload } = useApi(`/workers/${encodeURIComponent(id)}`);
+  // Set by the edit form, so the tailor sees the change was saved.
+  const saved = useLocation().state?.saved;
+
+  if (error?.status === 404) return <WorkerNotFound id={id} />;
+  if (error) return <ErrorMessage error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+
+  return (
+    <>
+      <div className="page-header">
+        <h1>{data.name}</h1>
+        <Link className="button button-secondary" to={`/workers/${data.worker_id}/edit`}>
+          Edit
+        </Link>
+      </div>
+      {saved && (
+        <p className="notice" role="status">
+          Changes saved.
+        </p>
+      )}
+      <dl className="details">
+        <div>
+          <dt>Phone</dt>
+          <dd>{formatPhone(data.phone)}</dd>
+        </div>
+        <div>
+          <dt>Role</dt>
+          <dd>{roleLabel(data.role)}</dd>
+        </div>
+        <div>
+          <dt>Availability</dt>
+          <dd>{data.available ? 'Available for new work' : 'Unavailable: not given new work'}</dd>
+        </div>
+      </dl>
+      <section className="section" aria-labelledby="current-garments">
+        <div className="section-header">
+          <h2 id="current-garments">Current garments</h2>
+        </div>
+        {data.garments.length === 0 ? (
+          <p className="muted">No current garments.</p>
+        ) : (
+          <ul className="results" aria-labelledby="current-garments">
+            {data.garments.map((garment) => (
+              <li key={garment.garment_id} className="result">
+                <div className="result-main">
+                  <span className="result-name">{garment.type_name}</span>
+                  <span className="badge">{GARMENT_STATUS[garment.status] ?? garment.status}</span>
+                </div>
+                <p className="result-note">
+                  {garment.fabric_type}, {garment.color}
+                  {garment.options && ` · ${garment.options}`}
+                </p>
+                <p className="result-note">
+                  <Link to={`/orders/${garment.order_id}`}>Order {garment.order_id}</Link> for {garment.customer_name} ·
+                  Delivery {formatDate(garment.delivery_date)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   );
 }
