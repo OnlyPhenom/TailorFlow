@@ -232,3 +232,127 @@ test('% and _ are searched for as themselves, not as wildcards', async () => {
 test('a search longer than 100 characters is refused', async () => {
   assert.equal((await search('a'.repeat(101))).status, 400);
 });
+
+// ---- US-2.3: profile -------------------------------------------------------
+
+// A new main account with nothing yet, for the tests below.
+async function newCustomer(name, phoneNumber) {
+  const created = await post({ name, phone: phoneNumber, address: 'x' });
+  assert.equal(created.status, 201);
+  return created.body.customer_id;
+}
+
+test('a new customer has no family, orders or measurements yet', async () => {
+  const customerId = await newCustomer('Fresh Start', '03005550101');
+  const { status, body } = await get(customerId);
+  assert.equal(status, 200);
+  assert.deepEqual(
+    { family: body.family, orders: body.orders, measurements: body.measurements },
+    { family: [], orders: [], measurements: [] },
+  );
+});
+
+test('a main account lists its family members by name, each with their number of orders', async () => {
+  const { body } = await get(sample.main_id);
+  const { rows } = await pool.query(
+    `SELECT s.customer_id, s.name, (SELECT count(*) FROM orders o WHERE o.customer_id = s.customer_id) AS order_count
+     FROM customer s WHERE s.main_account_id = $1 ORDER BY s.name, s.customer_id`,
+    [sample.main_id],
+  );
+  assert.ok(rows.length > 0);
+  assert.deepEqual(body.family, rows);
+});
+
+test('a family member has no family of their own and names their main account', async () => {
+  const { body } = await get(sample.sub_id);
+  assert.deepEqual(body.family, []);
+  assert.equal(body.main_account_id, sample.main_id);
+  assert.equal(body.main_account_name, sample.main_name);
+});
+
+test('orders are newest first, each with its status, delivery date and payment', async () => {
+  const customerId = await newCustomer('Order Ordering', '03005550102');
+  const add = async (orderDate, deliveryDate, price) =>
+    (
+      await pool.query(
+        `INSERT INTO orders (customer_id, order_date, delivery_date, total_price, payment_status)
+         VALUES ($1, $2, $3, $4, 'advance') RETURNING order_id`,
+        [customerId, orderDate, deliveryDate, price],
+      )
+    ).rows[0].order_id;
+  const oldest = await add('2026-11-01', '2026-11-10', 1500);
+  const sameDayFirst = await add('2026-11-20', '2026-11-30', 2500.5);
+  const sameDaySecond = await add('2026-11-20', '2026-12-01', 3000);
+
+  const { body } = await get(customerId);
+  assert.deepEqual(body.orders.map((o) => o.order_id), [sameDaySecond, sameDayFirst, oldest]);
+  assert.deepEqual(body.orders[1], {
+    order_id: sameDayFirst,
+    order_type: 'new',
+    order_date: '2026-11-20',
+    delivery_date: '2026-11-30',
+    status: 'booked',
+    payment_status: 'advance',
+    total_price: 2500.5,
+    number_of_garments: 0,
+  });
+});
+
+test('measurements show only the latest value of each, grouped by garment type with the newest date', async () => {
+  const customerId = await newCustomer('Measured Twice', '03005550103');
+  const { rows: fields } = await pool.query(
+    `SELECT gt.garment_type_id, gt.type_name, gm.garment_measurement_id, gm.measurement_name
+     FROM garment_measurement gm JOIN garment_type gt ON gt.garment_type_id = gm.garment_type_id
+     WHERE gt.type_name IN ('Kurta', 'Trouser') ORDER BY gm.garment_measurement_id`,
+  );
+  const kurta = fields.filter((f) => f.type_name === 'Kurta');
+  const trouser = fields.filter((f) => f.type_name === 'Trouser');
+  const record = (field, value, unit, date) =>
+    pool.query(
+      'INSERT INTO measurement (customer_id, garment_measurement_id, value, unit, date_recorded) VALUES ($1, $2, $3, $4, $5)',
+      [customerId, field.garment_measurement_id, value, unit, date],
+    );
+  await record(kurta[0], 40, 'in', '2026-11-01'); // replaced below
+  await record(kurta[0], 41.25, 'in', '2026-11-20');
+  await record(kurta[1], 96, 'cm', '2026-11-10');
+  await record(trouser[0], 38, 'in', '2026-10-05');
+
+  const { body } = await get(customerId);
+  assert.deepEqual(body.measurements, [
+    {
+      garment_type_id: kurta[0].garment_type_id,
+      type_name: 'Kurta',
+      date_recorded: '2026-11-20',
+      values: [
+        {
+          garment_measurement_id: kurta[0].garment_measurement_id,
+          measurement_name: kurta[0].measurement_name,
+          value: 41.25,
+          unit: 'in',
+          date_recorded: '2026-11-20',
+        },
+        {
+          garment_measurement_id: kurta[1].garment_measurement_id,
+          measurement_name: kurta[1].measurement_name,
+          value: 96,
+          unit: 'cm',
+          date_recorded: '2026-11-10',
+        },
+      ],
+    },
+    {
+      garment_type_id: trouser[0].garment_type_id,
+      type_name: 'Trouser',
+      date_recorded: '2026-10-05',
+      values: [
+        {
+          garment_measurement_id: trouser[0].garment_measurement_id,
+          measurement_name: trouser[0].measurement_name,
+          value: 38,
+          unit: 'in',
+          date_recorded: '2026-10-05',
+        },
+      ],
+    },
+  ]);
+});
