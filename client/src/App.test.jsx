@@ -5,7 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import { SERVER_DOWN_MESSAGE } from './api.js';
 import { App } from './App.jsx';
-import { healthy, mockFetch, unreachable } from './test/fetch.js';
+import { healthy, json, mockFetch, unreachable } from './test/fetch.js';
+
+// The API as the shell needs it: healthy, and no customers yet.
+const api = (url) => (url.startsWith('/api/customers') ? json(200, []) : healthy());
 
 function renderAt(path) {
   return render(
@@ -25,7 +28,7 @@ const AREAS = [
 
 describe('menu', () => {
   it('the sidebar links to every area', () => {
-    mockFetch(healthy);
+    mockFetch(api);
     renderAt('/');
     const menu = screen.getByRole('navigation', { name: 'Main menu' });
     const links = within(menu).getAllByRole('link');
@@ -33,7 +36,7 @@ describe('menu', () => {
   });
 
   it('the phone bar has the first four areas, and More opens the rest', async () => {
-    mockFetch(healthy);
+    mockFetch(api);
     renderAt('/');
     const bar = screen.getByRole('navigation', { name: 'Phone menu' });
     expect(within(bar).getAllByRole('link').map((link) => link.textContent)).toEqual([
@@ -56,7 +59,7 @@ describe('menu', () => {
   });
 
   it('each area opens in one click and is marked as the current one', async () => {
-    mockFetch(healthy);
+    mockFetch(api);
     renderAt('/');
     const menu = screen.getByRole('navigation', { name: 'Main menu' });
 
@@ -71,7 +74,7 @@ describe('menu', () => {
 
 describe('unknown address', () => {
   it('shows "Page not found" with a link back to Home', async () => {
-    mockFetch(healthy);
+    mockFetch(api);
     renderAt('/no-such-page');
 
     expect(screen.getByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
@@ -82,7 +85,7 @@ describe('unknown address', () => {
 
 describe('connection banner', () => {
   it('stays hidden while the API answers', async () => {
-    const fetchMock = mockFetch(healthy);
+    const fetchMock = mockFetch(api);
     renderAt('/');
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/health', expect.anything()));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -90,13 +93,14 @@ describe('connection banner', () => {
 
   it("appears when the server can't be reached, and goes when it is back", async () => {
     let serverUp = false;
-    mockFetch(() => (serverUp ? healthy() : unreachable()));
-    renderAt('/customers');
+    mockFetch((url) => (serverUp ? api(url) : unreachable()));
+    // A page that loads no data of its own, so the banner is the only alert.
+    renderAt('/workers');
 
     const banner = await screen.findByRole('alert');
     expect(banner).toHaveTextContent(SERVER_DOWN_MESSAGE);
     // The page itself is still there.
-    expect(screen.getByRole('heading', { level: 1, name: 'Customers' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Workers' })).toBeInTheDocument();
 
     serverUp = true;
     await userEvent.click(within(banner).getByRole('button', { name: 'Try again' }));

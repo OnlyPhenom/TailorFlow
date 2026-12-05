@@ -1,17 +1,39 @@
-// Customers: the list (search comes in US-2.2), registering a customer
-// (US-2.1) and a customer's profile (filled in further by US-2.3).
+// Customers: search (US-2.2), registering a customer (US-2.1) and a
+// customer's profile (filled in further by US-2.3).
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { api } from '../api.js';
-import { EmptyState, ErrorMessage, Loading } from '../components/States.jsx';
+import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
 import { formatDate, formatPhone, isPhone } from '../format.js';
 import { useApi } from '../useApi.js';
 
 const PHONE_FORMAT = 'Phone must be 11 digits starting with 03, like 0321-4567890.';
 
+// The same rule the API uses: digits, spaces and dashes search phones.
+const looksLikePhone = (text) => /^[\d\s-]+$/.test(text) && /\d/.test(text);
+
+const orders = (count) => `${count} order${count === 1 ? '' : 's'}`;
+
+// ---- Search ----------------------------------------------------------------
+
+// The search is kept in the address (?q=...), so Back returns to the same
+// results and a search can be bookmarked.
 export function CustomersPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searched = searchParams.get('q') ?? '';
+  const [typed, setTyped] = useState(searched);
+  // Back and Forward change the address; the box follows it.
+  useEffect(() => setTyped(searched), [searched]);
+  const result = useApi(`/customers?q=${encodeURIComponent(searched)}`);
+
+  function submit(event) {
+    event.preventDefault();
+    const q = typed.trim();
+    setSearchParams(q ? { q } : {});
+  }
+
   return (
     <>
       <div className="page-header">
@@ -20,9 +42,93 @@ export function CustomersPage() {
           + Register customer
         </Link>
       </div>
-      <EmptyState title="Search is coming soon">
-        For now, register a new customer with the button above.
-      </EmptyState>
+      <form className="search" role="search" onSubmit={submit}>
+        <label htmlFor="customer-search">Phone number or name</label>
+        <div className="search-row">
+          <input
+            id="customer-search"
+            type="search"
+            autoComplete="off"
+            maxLength={100}
+            placeholder="For example 0321 or Bilal"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <button type="submit" className="button">
+            Search
+          </button>
+        </div>
+      </form>
+      <Loaded result={result} isEmpty={(rows) => rows.length === 0} empty={<NoMatch searched={searched} />}>
+        {(rows) => <Results rows={rows} searched={searched} />}
+      </Loaded>
+    </>
+  );
+}
+
+function NoMatch({ searched }) {
+  if (!searched) {
+    return (
+      <EmptyState
+        title="No customers yet"
+        action={
+          <Link className="button" to="/customers/new">
+            + Register new customer
+          </Link>
+        }
+      />
+    );
+  }
+  const field = looksLikePhone(searched) ? 'phone' : 'name';
+  return (
+    <EmptyState
+      title="No customer found"
+      action={
+        <Link className="button" to={`/customers/new?${new URLSearchParams({ [field]: searched })}`}>
+          + Register new customer
+        </Link>
+      }
+    >
+      Nothing matches &ldquo;{searched}&rdquo;.
+    </EmptyState>
+  );
+}
+
+function Results({ rows, searched }) {
+  const people = rows.reduce((n, row) => n + 1 + row.family.length, 0);
+  return (
+    <>
+      <p className="result-count" role="status">
+        {searched ? `${people} found for “${searched}”` : `${people} customers`}
+      </p>
+      <ul className="results">
+        {rows.map((row) => (
+          <li key={row.customer_id} className="result">
+            <div className="result-main">
+              <Link className="result-name" to={`/customers/${row.customer_id}`}>
+                {row.name}
+              </Link>
+              <span>{formatPhone(row.phone)}</span>
+              <span className="muted">{orders(row.order_count)}</span>
+            </div>
+            {row.main_account_id && (
+              <p className="result-note">
+                Family member of <Link to={`/customers/${row.main_account_id}`}>{row.main_account_name}</Link>
+              </p>
+            )}
+            {row.family.length > 0 && (
+              <ul className="family" aria-label={`Family members of ${row.name}`}>
+                {row.family.map((member) => (
+                  <li key={member.customer_id}>
+                    <Link to={`/customers/${member.customer_id}`}>{member.name}</Link>
+                    <span className="muted">{orders(member.order_count)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
     </>
   );
 }
@@ -81,7 +187,8 @@ export function RegisterCustomerPage() {
   const mainId = searchParams.get('main');
   const main = useApi(mainId ? `/customers/${encodeURIComponent(mainId)}` : null);
 
-  if (!mainId) return <RegisterForm />;
+  // From a search with no match, the form starts with what was typed.
+  if (!mainId) return <RegisterForm initial={{ name: searchParams.get('name') ?? '', phone: searchParams.get('phone') ?? '' }} />;
   if (main.loading && !main.data) return <Loading />;
   if (main.error) return <ErrorMessage error={main.error} onRetry={main.reload} />;
 
@@ -104,9 +211,9 @@ export function RegisterCustomerPage() {
   return <RegisterForm main={main.data} />;
 }
 
-function RegisterForm({ main }) {
+function RegisterForm({ main, initial = {} }) {
   const navigate = useNavigate();
-  const [fields, setFields] = useState({ name: '', phone: '', address: '' });
+  const [fields, setFields] = useState({ name: initial.name ?? '', phone: initial.phone ?? '', address: '' });
   const [errors, setErrors] = useState({});
   const [saveError, setSaveError] = useState(null);
   const [saving, setSaving] = useState(false);
