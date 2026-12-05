@@ -137,6 +137,23 @@ describe('add a garment type', () => {
     expect(posts).toEqual([]);
   });
 
+  it('a message stays with its own row when a row above it is removed', async () => {
+    fakeApi();
+    renderAt('/garment-types/new');
+    await userEvent.type(box('Name'), 'Kurta');
+    await userEvent.type(box('Measurement 1'), 'Length');
+    await click('+ Add measurement');
+    await userEvent.type(box('Measurement 2'), 'length');
+    await click('+ Add measurement');
+    await userEvent.type(box('Measurement 3'), 'Chest');
+    await click('Save');
+    expect(box('Measurement 2')).toHaveAttribute('aria-invalid', 'true');
+
+    await click('Remove measurement 1');
+    expect(box('Measurement 2')).toHaveValue('Chest');
+    expect(box('Measurement 2')).not.toHaveAttribute('aria-invalid');
+  });
+
   it('options must be unique within a category, categories must be unique, and a category needs an option', async () => {
     const { posts } = fakeApi();
     renderAt('/garment-types/new');
@@ -185,6 +202,27 @@ describe('add a garment type', () => {
         { type_name: 'Lungi', measurements: ['Length'], categories: [{ category: 'Border', options: ['Plain'] }] },
       ]),
     );
+  });
+
+  it('after + Add or Remove, the cursor goes to the new row or the row now in its place', async () => {
+    fakeApi();
+    renderAt('/garment-types/new');
+    await click('+ Add measurement');
+    expect(box('Measurement 2')).toHaveFocus();
+    await click('+ Add measurement');
+    await click('Remove measurement 2');
+    expect(box('Measurement 2')).toHaveFocus(); // the row that was third
+    await click('Remove measurement 2');
+    expect(box('Measurement 1')).toHaveFocus(); // the last row went, so the one above
+
+    await click('+ Add category');
+    expect(box('Category 1 name')).toHaveFocus();
+    await click('+ Add option');
+    expect(box('Category 1 option 2')).toHaveFocus();
+    await click('Remove category 1 option 2');
+    expect(box('Category 1 option 1')).toHaveFocus();
+    await click('Remove category 1');
+    expect(screen.getByRole('button', { name: '+ Add category' })).toHaveFocus();
   });
 
   it('a name that is taken shows the message with a link to that type', async () => {

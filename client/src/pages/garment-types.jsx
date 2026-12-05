@@ -1,7 +1,7 @@
 // Garment types: the list, adding a type with its measurements and design
 // options (US-3.1), and one type's details. Editing comes in US-3.2.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { api } from '../api.js';
@@ -66,42 +66,44 @@ const newCategory = () => ({ key: nextKey++, name: '', options: [newRow()] });
 
 const filled = (rows) => rows.filter((row) => row.value.trim());
 
-// The index of each name that already appeared above it, ignoring capitals.
+// The key of each row whose name already appeared above it, ignoring capitals.
 function repeats(rows) {
   const seen = new Set();
   const found = new Set();
-  rows.forEach((row, index) => {
-    const key = row.value.trim().toLowerCase();
-    if (!key) return;
-    if (seen.has(key)) found.add(index);
-    seen.add(key);
+  rows.forEach((row) => {
+    const name = row.value.trim().toLowerCase();
+    if (!name) return;
+    if (seen.has(name)) found.add(row.key);
+    seen.add(name);
   });
   return found;
 }
 
 // The checks the API makes too, done here first so the tailor sees every
 // problem at once, next to its field. Blank rows are left out, and a
-// category with no name and no options is left out.
+// category with no name and no options is left out. Errors are kept by
+// row key, not position, so they stay with their row when a row above is
+// removed.
 function check({ name, measurements, categories }) {
   const errors = { measurements: {}, categories: {} };
   if (!name.trim()) errors.name = 'Name is required.';
 
   if (filled(measurements).length === 0) errors.measurementList = 'Add at least one measurement.';
-  for (const index of repeats(measurements)) errors.measurements[index] = 'This measurement is listed twice.';
+  for (const key of repeats(measurements)) errors.measurements[key] = 'This measurement is listed twice.';
 
   const used = categories.filter((c) => c.name.trim() || filled(c.options).length > 0);
-  categories.forEach((category, index) => {
+  categories.forEach((category) => {
     if (!used.includes(category)) return;
     const problems = { options: {} };
     if (!category.name.trim()) problems.name = 'Give this category a name.';
     if (filled(category.options).length === 0) problems.optionList = 'Add at least one option, or remove the category.';
-    for (const optionIndex of repeats(category.options)) problems.options[optionIndex] = 'This option is listed twice.';
+    for (const key of repeats(category.options)) problems.options[key] = 'This option is listed twice.';
     if (problems.name || problems.optionList || Object.keys(problems.options).length > 0) {
-      errors.categories[index] = problems;
+      errors.categories[category.key] = problems;
     }
   });
-  for (const index of repeats(categories.map((c) => ({ value: c.name })))) {
-    errors.categories[index] = { options: {}, ...errors.categories[index], name: 'This category is listed twice.' };
+  for (const key of repeats(categories.map((c) => ({ key: c.key, value: c.name })))) {
+    errors.categories[key] = { options: {}, ...errors.categories[key], name: 'This category is listed twice.' };
   }
 
   const ok =
@@ -163,6 +165,25 @@ export function AddGarmentTypePage() {
   const [saveError, setSaveError] = useState(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+
+  // After + Add or Remove, the cursor goes to the new row, or to the row
+  // now in the removed one's place, so a keyboard user keeps their place.
+  const focusAfterRender = useRef(null);
+  useEffect(() => {
+    if (focusAfterRender.current) document.getElementById(focusAfterRender.current)?.focus();
+    focusAfterRender.current = null;
+  });
+  // The rows left after removing `index`, and the id of the one to focus.
+  function remove(rows, index, idPrefix, otherwise) {
+    const left = rows.filter((_, i) => i !== index);
+    const next = left[Math.min(index, left.length - 1)];
+    focusAfterRender.current = next ? `${idPrefix}-${next.key}` : otherwise;
+    return left;
+  }
+  function add(rows, row, idPrefix) {
+    focusAfterRender.current = `${idPrefix}-${row.key}`;
+    return [...rows, row];
+  }
 
   const setMeasurement = (index, value) =>
     setMeasurements(measurements.map((row, i) => (i === index ? { ...row, value } : row)));
@@ -236,9 +257,9 @@ export function AddGarmentTypePage() {
               label={`Measurement ${index + 1}`}
               placeholder="Measurement, like Chest"
               value={row.value}
-              error={e.measurements[index]}
+              error={e.measurements[row.key]}
               onChange={(value) => setMeasurement(index, value)}
-              onRemove={measurements.length > 1 ? () => setMeasurements(measurements.filter((_, i) => i !== index)) : null}
+              onRemove={measurements.length > 1 ? () => setMeasurements(remove(measurements, index, 'measurement')) : null}
               removeLabel={`Remove measurement ${index + 1}`}
             />
           ))}
@@ -247,7 +268,11 @@ export function AddGarmentTypePage() {
               {e.measurementList}
             </p>
           )}
-          <button type="button" className="button button-secondary button-small" onClick={() => setMeasurements([...measurements, newRow()])}>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() => setMeasurements(add(measurements, newRow(), 'measurement'))}
+          >
             + Add measurement
           </button>
         </fieldset>
@@ -256,7 +281,7 @@ export function AddGarmentTypePage() {
           <legend>Design options</legend>
           <p className="field-hint">Optional. Group them by category, for example Collar: Band, Shirt.</p>
           {categories.map((category, index) => {
-            const problems = e.categories[index] ?? { options: {} };
+            const problems = e.categories[category.key] ?? { options: {} };
             const n = index + 1;
             return (
               <div key={category.key} className="category" role="group" aria-label={`Category ${n}`}>
@@ -267,7 +292,7 @@ export function AddGarmentTypePage() {
                   value={category.name}
                   error={problems.name}
                   onChange={(value) => changeCategory(index, { name: value })}
-                  onRemove={() => setCategories(categories.filter((_, i) => i !== index))}
+                  onRemove={() => setCategories(remove(categories, index, 'category', 'add-category'))}
                   removeLabel={`Remove category ${n}`}
                 />
                 <div className="category-options">
@@ -278,11 +303,11 @@ export function AddGarmentTypePage() {
                       label={`Category ${n} option ${optionIndex + 1}`}
                       placeholder="Option, like Band"
                       value={row.value}
-                      error={problems.options[optionIndex]}
+                      error={problems.options[row.key]}
                       onChange={(value) => setOption(index, optionIndex, value)}
                       onRemove={
                         category.options.length > 1
-                          ? () => changeCategory(index, { options: category.options.filter((_, i) => i !== optionIndex) })
+                          ? () => changeCategory(index, { options: remove(category.options, optionIndex, 'option') })
                           : null
                       }
                       removeLabel={`Remove category ${n} option ${optionIndex + 1}`}
@@ -292,7 +317,7 @@ export function AddGarmentTypePage() {
                   <button
                     type="button"
                     className="button button-secondary button-small"
-                    onClick={() => changeCategory(index, { options: [...category.options, newRow()] })}
+                    onClick={() => changeCategory(index, { options: add(category.options, newRow(), 'option') })}
                   >
                     + Add option
                   </button>
@@ -300,7 +325,12 @@ export function AddGarmentTypePage() {
               </div>
             );
           })}
-          <button type="button" className="button button-secondary button-small" onClick={() => setCategories([...categories, newCategory()])}>
+          <button
+            type="button"
+            id="add-category"
+            className="button button-secondary button-small"
+            onClick={() => setCategories(add(categories, newCategory(), 'category'))}
+          >
             + Add category
           </button>
         </fieldset>
