@@ -2,6 +2,8 @@
 //
 //   GET  /api/orders       find orders by status, payment and due date, and
 //                          by order number, phone or name (US-6.3)
+//   GET  /api/orders/upcoming  open orders due in the next 7 days, and
+//                          overdue ones, from vw_upcoming_orders (US-6.5)
 //   GET  /api/orders/:id   one order with its customer, fabrics, garments,
 //                          alterations and the actions it allows (US-6.4)
 //   POST /api/orders   book a new order with its fabrics, garments and
@@ -232,6 +234,24 @@ function actionsFor(order, garments) {
     new_alteration: refused(`Only delivered orders can be altered. Order ${n} is still ${order.status}.`),
   };
 }
+
+// Open orders due in the next 7 days, overdue ones included, soonest first.
+// vw_upcoming_orders leaves out delivered and cancelled orders, gives a
+// family member's order the family's phone, and counts the days left; the
+// main account's name is added so a family member is shown as on Orders.
+// Declared before /:id, so "upcoming" isn't read as an order id.
+router.get('/upcoming', async (req, res) => {
+  const { rows } = await query(
+    `SELECT u.order_id, u.order_type, u.customer_id, u.customer_name, u.phone, c.main_account_id,
+            m.name AS main_account_name, u.order_date, u.delivery_date, u.days_left,
+            u.days_left < 0 AS overdue, u.number_of_garments, u.total_price, u.status, u.payment_status
+     FROM   vw_upcoming_orders u
+     JOIN   customer c      ON c.customer_id = u.customer_id
+     LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+     ORDER  BY u.delivery_date, u.order_id`,
+  );
+  res.json(rows);
+});
 
 // Everything about one order. A family member's order shows the family's
 // phone and address. Each garment's options come from vw_garment_details
