@@ -316,10 +316,10 @@ function NothingDue() {
 // Everything about one order (US-6.4): the customer, dates, price, payment,
 // status, fabrics, each garment, and the original order or alterations.
 // The API also says which actions the order allows (`actions`); each button
-// is shown only when allowed (dates and price come with US-6.9). Change
-// payment (US-6.6) is next to the payment, Mark as delivered (US-6.8) and
-// Cancel order (US-6.7) below the details, and New alteration (US-6.2) in
-// the Alterations section.
+// is shown only when allowed. Change payment (US-6.6) is next to the
+// payment; Mark as delivered (US-6.8), Edit date and price (US-6.9) and
+// Cancel order (US-6.7) are below the details; and New alteration (US-6.2)
+// is in the Alterations section.
 export function OrderPage() {
   const { id } = useParams();
   const { data, error, reload } = useApi(`/orders/${encodeURIComponent(id)}`);
@@ -424,9 +424,10 @@ export function OrderPage() {
 // for a delivered or cancelled order. The new payment is saved straight
 // away, and the order is loaded again so what follows from it (such as
 // whether it can be delivered) is up to date.
-// What can be done to the whole order, each after asking first: Mark as
-// delivered (US-6.8) once it's ready and paid, and Cancel order (US-6.7)
-// while it's booked. Each is shown only while the API's actions allow it.
+// What can be done to the whole order: Mark as delivered (US-6.8) once it's
+// ready and paid, and Cancel order (US-6.7) while it's booked, each after
+// asking first; and Edit date and price (US-6.9) while it's open, which
+// opens a small form. Each is shown only while the API's actions allow it.
 // While an open order can't be delivered yet, the API's reason says what's
 // missing. If the page was out of date, the API's refusal is shown.
 const ORDER_ACTIONS = {
@@ -446,6 +447,10 @@ const ORDER_ACTIONS = {
     no: 'Not yet',
     busy: 'Saving…',
     done: (order) => `Order ${order.order_id} delivered.`,
+  },
+  edit: {
+    button: 'Edit date and price',
+    buttonClass: 'button button-secondary',
   },
   cancel: {
     button: 'Cancel order',
@@ -498,6 +503,19 @@ function OrderActions({ order, onDone }) {
     );
   }
 
+  if (asking === 'edit') {
+    return (
+      <EditDatePrice
+        order={order}
+        onSaved={(message) => {
+          setAsking(null);
+          onDone(message);
+        }}
+        onClose={() => setAsking(null)}
+      />
+    );
+  }
+
   const action = ORDER_ACTIONS[asking];
   async function confirm() {
     setSaving(true);
@@ -528,6 +546,100 @@ function OrderActions({ order, onDone }) {
       </div>
       {error && <ErrorMessage error={error} />}
     </div>
+  );
+}
+
+// Changes an open order's delivery date and price (US-6.9), with the same
+// rules and messages as New order: the delivery date on or after the order
+// date, and a price of 0 or more. Only what was changed is sent; with
+// nothing changed, Save just closes the form.
+function EditDatePrice({ order, onSaved, onClose }) {
+  const [deliveryDate, setDeliveryDate] = useState(order.delivery_date);
+  const [price, setPrice] = useState(String(order.total_price));
+  const [errors, setErrors] = useState({});
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  // Set straight away, so pressing Enter twice can't send a second request.
+  const busy = useRef(false);
+
+  const fieldProps = (key) => ({
+    id: key,
+    'aria-invalid': errors[key] ? true : undefined,
+    'aria-describedby': errors[key] ? `${key}-error` : undefined,
+  });
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy.current) return;
+    const found = {};
+    if (!deliveryDate) found['edit-delivery-date'] = 'Delivery date is required.';
+    else if (deliveryDate < order.order_date) found['edit-delivery-date'] = DATES_WRONG_WAY;
+    const priceProblem = checkPrice(price);
+    if (priceProblem) found['edit-price'] = priceProblem;
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+
+    const body = {};
+    if (deliveryDate !== order.delivery_date) body.delivery_date = deliveryDate;
+    const newPrice = Number(price.trim());
+    if (newPrice !== Number(order.total_price)) body.total_price = newPrice;
+    if (Object.keys(body).length === 0) {
+      onClose();
+      return;
+    }
+
+    busy.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/orders/${order.order_id}`, { method: 'PATCH', body });
+      const changed = [];
+      if (body.delivery_date) changed.push(`delivery date to ${formatDate(body.delivery_date)}`);
+      if (body.total_price !== undefined) changed.push(`price to ${formatMoney(body.total_price)}`);
+      const text = changed.join(' and ');
+      onSaved(`Changed the ${text}.`);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="order-edit" onSubmit={save} noValidate aria-label={`Edit the date and price of order ${order.order_id}`}>
+      <div className="order-pair">
+        <Field id="edit-delivery-date" label="Delivery date" error={errors['edit-delivery-date']}>
+          <input
+            {...fieldProps('edit-delivery-date')}
+            type="date"
+            min={order.order_date}
+            value={deliveryDate}
+            onChange={(event) => setDeliveryDate(event.target.value)}
+          />
+        </Field>
+        <Field id="edit-price" label="Price (Rs)" error={errors['edit-price']}>
+          <input
+            {...fieldProps('edit-price')}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            maxLength={12}
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="button" disabled={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+        <button type="button" className="button button-secondary" disabled={saving} onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      {error && <ErrorMessage error={error} />}
+    </form>
   );
 }
 
