@@ -1,4 +1,5 @@
-// Orders: the list (US-6.3), one order (US-6.4) and booking a new order (US-6.1).
+// Orders: the list (US-6.3), one order (US-6.4), booking a new order
+// (US-6.1) and an alteration order (US-6.2).
 //
 // /orders                     open orders by delivery date; filters and a
 //                             search by order number, phone or name
@@ -6,6 +7,9 @@
 // /orders/<id>                everything about one order
 // /orders/new?customer=<id>   the order form for that customer (the
 //                             profile's New order button opens this)
+// /orders/new?customer=<id>&original=<order id>
+//                             the form for an alteration of that delivered
+//                             order (its New alteration button opens this)
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -241,7 +245,8 @@ function OrderRow({ order }) {
 // status, fabrics, each garment, and the original order or alterations.
 // The API also says which actions the order allows (`actions`); the buttons
 // for them come with their stories (payment US-6.6, cancel US-6.7, deliver
-// US-6.8, dates and price US-6.9, alteration US-6.2), shown only when allowed.
+// US-6.8, dates and price US-6.9), shown only when allowed. New alteration
+// (US-6.2) is in the Alterations section.
 export function OrderPage() {
   const { id } = useParams();
   const { data, error, reload } = useApi(`/orders/${encodeURIComponent(id)}`);
@@ -335,11 +340,12 @@ function OrderNotFound({ id }) {
   );
 }
 
-function OrderSection({ id, title, children }) {
+function OrderSection({ id, title, action, children }) {
   return (
     <section className="section" aria-labelledby={id}>
       <div className="section-header">
         <h2 id={id}>{title}</h2>
+        {action}
       </div>
       {children}
     </section>
@@ -424,11 +430,22 @@ function OrderGarments({ garments }) {
 }
 
 // The alterations made to this order. Only a delivered order can have them,
-// so for others the section is left out.
+// so for others the section is left out. New alteration opens the order
+// form with the customer and this order filled in.
 function Alterations({ order }) {
   if (order.alterations.length === 0 && order.status !== 'delivered') return null;
   return (
-    <OrderSection id="order-alterations" title="Alterations">
+    <OrderSection
+      id="order-alterations"
+      title="Alterations"
+      action={
+        order.actions?.new_alteration?.allowed && (
+          <Link className="button" to={`/orders/new?customer=${order.customer_id}&original=${order.order_id}`}>
+            + New alteration
+          </Link>
+        )
+      }
+    >
       {order.alterations.length === 0 ? (
         <p className="muted">No alterations of this order.</p>
       ) : (
@@ -457,7 +474,9 @@ function Alterations({ order }) {
 export function NewOrderPage() {
   const [searchParams] = useSearchParams();
   const customerId = searchParams.get('customer');
-  return customerId ? <OrderForCustomer id={customerId} /> : <ChooseCustomer />;
+  const originalId = searchParams.get('original');
+  if (!customerId) return <ChooseCustomer />;
+  return originalId ? <AlterationForCustomer id={customerId} originalId={originalId} /> : <OrderForCustomer id={customerId} />;
 }
 
 // ---- Choosing the customer ---------------------------------------------------
@@ -602,10 +621,90 @@ function OrderForCustomer({ id }) {
   );
 }
 
+// The form for an alteration of a delivered order of this customer. The
+// API checks this again when booking.
+function AlterationForCustomer({ id, originalId }) {
+  const customer = useApi(`/customers/${encodeURIComponent(id)}`);
+  const original = useApi(`/orders/${encodeURIComponent(originalId)}`);
+  const types = useApi('/garment-types');
+
+  if (customer.error?.status === 404) return <CustomerNotFound id={id} />;
+  if (original.error?.status === 404) return <OrderNotFound id={originalId} />;
+  const error = customer.error ?? original.error ?? types.error;
+  if (error) {
+    return (
+      <ErrorMessage
+        error={error}
+        onRetry={() => {
+          customer.reload();
+          original.reload();
+          types.reload();
+        }}
+      />
+    );
+  }
+  if (!customer.data || !original.data || !types.data) return <Loading />;
+
+  const person = customer.data;
+  const order = original.data;
+  const backToOrder = (
+    <Link className="button" to={`/orders/${order.order_id}`}>
+      Go to Order {order.order_id}
+    </Link>
+  );
+  let refused = null;
+  if (order.customer_id !== person.customer_id) {
+    refused = `Order ${order.order_id} belongs to a different customer, so it can't be altered for this one.`;
+  } else if (!order.actions.new_alteration.allowed) {
+    refused = order.actions.new_alteration.reason;
+  }
+  if (refused) {
+    return (
+      <>
+        <h1>New alteration</h1>
+        <EmptyState title="This order can't be altered" action={backToOrder}>
+          {refused}
+        </EmptyState>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>New alteration</h1>
+      <p className="lead">
+        For <Link to={`/customers/${person.customer_id}`}>{person.name}</Link>
+        {person.main_account_id && ` (family member of ${person.main_account_name})`} · Alteration of{' '}
+        <Link to={`/orders/${order.order_id}`}>Order {order.order_id}</Link>, delivered{' '}
+        {formatDate(order.delivery_date)}
+      </p>
+      <p className="field-hint">
+        The alteration has its own dates, price and payment. Add the garments being altered and the fabric they are
+        made of.
+      </p>
+      {types.data.length === 0 ? (
+        <EmptyState
+          title="No garment types yet"
+          action={
+            <Link className="button" to="/garment-types/new">
+              + Add garment type
+            </Link>
+          }
+        >
+          Add the garment types you make first.
+        </EmptyState>
+      ) : (
+        <OrderForm customer={person} types={types.data} original={order} />
+      )}
+    </>
+  );
+}
+
 // Fabrics and garments have a key of their own, so a garment keeps its
 // fabric when another fabric is removed. The API is sent each garment's
 // fabric as its place in the list (fabric_index).
-function OrderForm({ customer, types }) {
+// With `original` it books an alteration of that order.
+function OrderForm({ customer, types, original = null }) {
   const navigate = useNavigate();
   const nextKey = useRef(2);
   const newKey = () => {
@@ -678,6 +777,7 @@ function OrderForm({ customer, types }) {
         method: 'POST',
         body: {
           customer_id: customer.customer_id,
+          ...(original && { original_order_id: original.order_id }),
           order_date: orderDate,
           delivery_date: deliveryDate,
           total_price: Number(price.trim()),
@@ -842,9 +942,12 @@ function OrderForm({ customer, types }) {
 
       <div className="form-actions">
         <button type="submit" className="button" disabled={saving}>
-          {saving ? 'Booking…' : 'Book order'}
+          {saving ? 'Booking…' : original ? 'Book alteration' : 'Book order'}
         </button>
-        <Link className="button button-secondary" to={`/customers/${customer.customer_id}`}>
+        <Link
+          className="button button-secondary"
+          to={original ? `/orders/${original.order_id}` : `/customers/${customer.customer_id}`}
+        >
           Cancel
         </Link>
       </div>
