@@ -1,5 +1,7 @@
 // Orders.
 //
+//   GET  /api/orders   find orders by status, payment and due date, and by
+//                      order number, phone or name (US-6.3)
 //   POST /api/orders   book a new order with its fabrics, garments and
 //                      design options, in one CALL to sp_create_order (US-6.1)
 //
@@ -11,12 +13,25 @@
 import { Router } from 'express';
 
 import { query } from '../db.js';
-import { badRequest, date, HttpError, id, list, notFound, PAYMENT_STATUSES, text } from '../validate.js';
+import {
+  badRequest,
+  date,
+  HttpError,
+  id,
+  list,
+  notFound,
+  ORDER_STATUSES,
+  PAYMENT_STATUSES,
+  text,
+} from '../validate.js';
 
 const router = Router();
 
 const DATES_WRONG_WAY = 'The delivery date must be on or after the order date.';
 const PAYMENT_WRONG = 'Payment must be unpaid, advance or paid.';
+
+const STATUS_FILTERS = ['open', 'all', ...ORDER_STATUSES];
+const DUE_FILTERS = ['today', 'week', 'overdue'];
 
 const isBlank = (value) => value === undefined || value === null || (typeof value === 'string' && !value.trim());
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -114,6 +129,61 @@ async function checkTypesAndOptions(garments) {
     }
   });
 }
+
+// The order list. Every filter is optional:
+//   status   open (the default), all, or one status
+//   payment  unpaid, advance or paid
+//   due      today, week (today and the next 7 days) or overdue
+//   q        an order number ("12" or "#12"), part of a phone number, or
+//            part of the customer's name
+// Open orders come first, by delivery date. A family member's order shows
+// the family's phone, and is found by it.
+router.get('/', async (req, res) => {
+  const status = isBlank(req.query.status) ? 'open' : req.query.status;
+  if (!STATUS_FILTERS.includes(status)) {
+    throw badRequest('Status must be open, all, booked, cutting, stitching, ready, delivered or cancelled.');
+  }
+  const payment = isBlank(req.query.payment) ? null : req.query.payment;
+  if (payment !== null && !PAYMENT_STATUSES.includes(payment)) throw badRequest(PAYMENT_WRONG);
+  const due = isBlank(req.query.due) ? null : req.query.due;
+  if (due !== null && !DUE_FILTERS.includes(due)) throw badRequest('Due must be today, week or overdue.');
+
+  const search = (text(req.query.q, 'Search', { required: false, max: 100 }) ?? '').replace(/^#\s*/, '');
+  const isNumberSearch = /^[\d\s-]+$/.test(search) && /\d/.test(search);
+  const digits = isNumberSearch ? search.replace(/\D/g, '') : null;
+  // % and _ typed by the tailor are searched for as themselves.
+  const name = !isNumberSearch && search ? search.replace(/[\\%_]/g, '\\$&') : null;
+
+  // Delivered and cancelled orders are closed; every other status is open.
+  // "week" is the same 7 days as vw_upcoming_orders. The order whose
+  // number was typed comes first.
+  const { rows } = await query(
+    `SELECT o.order_id, o.order_type, o.original_order_id,
+            o.customer_id, c.name AS customer_name, COALESCE(c.phone, m.phone) AS phone,
+            c.main_account_id, m.name AS main_account_name,
+            o.order_date, o.delivery_date, o.delivery_date - CURRENT_DATE AS days_left,
+            (o.delivery_date < CURRENT_DATE AND o.status NOT IN ('delivered', 'cancelled')) AS overdue,
+            o.number_of_garments, o.total_price, o.status, o.payment_status
+     FROM   orders o
+     JOIN   customer c      ON c.customer_id = o.customer_id
+     LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+     WHERE  ($1 = 'all' OR o.status = $1
+             OR ($1 = 'open' AND o.status NOT IN ('delivered', 'cancelled')))
+     AND    ($2::text IS NULL OR o.payment_status = $2)
+     AND    ($3::text IS NULL
+             OR ($3 = 'today'   AND o.delivery_date = CURRENT_DATE)
+             OR ($3 = 'week'    AND o.delivery_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 7)
+             OR ($3 = 'overdue' AND o.delivery_date < CURRENT_DATE
+                                AND o.status NOT IN ('delivered', 'cancelled')))
+     AND    ($4::text IS NULL OR o.order_id::text = $4 OR COALESCE(c.phone, m.phone) LIKE '%' || $4 || '%')
+     AND    ($5::text IS NULL OR c.name ILIKE '%' || $5 || '%')
+     ORDER  BY (o.order_id::text IS NOT DISTINCT FROM $4) DESC,
+              (o.status NOT IN ('delivered', 'cancelled')) DESC,
+              o.delivery_date, o.order_id`,
+    [status, payment, due, digits, name],
+  );
+  res.json(rows);
+});
 
 // Body:
 // {
