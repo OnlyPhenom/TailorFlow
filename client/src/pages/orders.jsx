@@ -316,10 +316,10 @@ function NothingDue() {
 // Everything about one order (US-6.4): the customer, dates, price, payment,
 // status, fabrics, each garment, and the original order or alterations.
 // The API also says which actions the order allows (`actions`); the buttons
-// for them come with their stories (cancel US-6.7, deliver US-6.8, dates
-// and price US-6.9), shown only when allowed. Change payment (US-6.6) is
-// next to the payment, and New alteration (US-6.2) in the Alterations
-// section.
+// for them come with their stories (deliver US-6.8, dates and price
+// US-6.9), shown only when allowed. Change payment (US-6.6) is next to the
+// payment, Cancel order (US-6.7) below the details, and New alteration
+// (US-6.2) in the Alterations section.
 export function OrderPage() {
   const { id } = useParams();
   const { data, error, reload } = useApi(`/orders/${encodeURIComponent(id)}`);
@@ -406,6 +406,13 @@ export function OrderPage() {
           </dd>
         </div>
       </dl>
+      <CancelOrder
+        order={data}
+        onCancelled={() => {
+          setNotice(`Order ${data.order_id} cancelled.`);
+          reload();
+        }}
+      />
       <OrderFabrics fabrics={data.fabrics} garments={data.garments} />
       <OrderGarments garments={data.garments} />
       <Alterations order={data} />
@@ -417,6 +424,66 @@ export function OrderPage() {
 // for a delivered or cancelled order. The new payment is saved straight
 // away, and the order is loaded again so what follows from it (such as
 // whether it can be delivered) is up to date.
+// Cancels a booked order (US-6.7), after asking first. Shown only while the
+// API's actions.cancel allows it; once cutting has started, the API refuses
+// with "Order N can't be cancelled because cutting has already started.",
+// which is shown if the page was out of date.
+function CancelOrder({ order, onCancelled }) {
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState(null);
+  // While saving, both buttons are disabled, so a second click sends nothing.
+  const [saving, setSaving] = useState(false);
+
+  if (!order.actions?.cancel?.allowed) return null;
+  if (!asking) {
+    return (
+      <div className="order-actions">
+        <button
+          type="button"
+          className="button button-secondary button-danger-outline"
+          onClick={() => {
+            setError(null);
+            setAsking(true);
+          }}
+        >
+          Cancel order
+        </button>
+      </div>
+    );
+  }
+
+  async function confirm() {
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/orders/${order.order_id}`, { method: 'PATCH', body: { status: 'cancelled' } });
+      setAsking(false);
+      onCancelled();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="confirm" role="group" aria-labelledby="cancel-question">
+      <p id="cancel-question">
+        <strong>Cancel order {order.order_id}?</strong> A cancelled order can no longer be changed.
+      </p>
+      <div className="form-actions">
+        <button type="button" className="button button-danger" disabled={saving} onClick={confirm}>
+          {saving ? 'Cancelling…' : 'Yes, cancel order'}
+        </button>
+        <button type="button" className="button button-secondary" disabled={saving} onClick={() => setAsking(false)}>
+          Keep order
+        </button>
+      </div>
+      {error && <ErrorMessage error={error} />}
+    </div>
+  );
+}
+
 function PaymentField({ order, onSaved }) {
   const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState(order.payment_status);
