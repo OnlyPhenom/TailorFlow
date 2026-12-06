@@ -1066,6 +1066,19 @@ main {
   overflow-wrap: anywhere;
 }
 
+.order-edit {
+  max-width: 40rem;
+  margin: 0 0 1.5rem;
+  padding: 1rem 1rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.order-edit .state-error {
+  margin-top: 0.75rem;
+}
+
 .confirm-deliver {
   border-left-color: var(--accent);
   background: var(--accent-soft);

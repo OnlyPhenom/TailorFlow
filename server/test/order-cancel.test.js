@@ -146,7 +146,7 @@ test('only "cancelled" (or "delivered", US-6.8) can be sent as a status, never t
   }
   const both = await call('PATCH', `/api/orders/${orderId}`, { status: 'cancelled', payment_status: 'paid' });
   assert.equal(both.status, 400);
-  assert.equal(both.body.error, 'Change the status and the payment one at a time.');
+  assert.equal(both.body.error, 'Change one thing at a time: the status, the payment, or the delivery date and price.');
   assert.deepEqual(await saved(orderId), { status: 'booked', payment_status: 'unpaid' });
 
   const unknown = await cancel(999999999);
