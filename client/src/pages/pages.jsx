@@ -30,21 +30,6 @@ export function HomePage() {
   );
 }
 
-// The list of orders is built in US-6.3. Booking one works already (US-6.1).
-export function OrdersPage() {
-  return (
-    <>
-      <div className="page-header">
-        <h1>Orders</h1>
-        <Link className="button" to="/orders/new">
-          + New order
-        </Link>
-      </div>
-      <NotBuiltYet />
-    </>
-  );
-}
-
 // A worker's garments link to their order (US-5.3). The order page itself
 // is built in US-6.4.
 export function OrderPage() {

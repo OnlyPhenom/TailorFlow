@@ -21,6 +21,17 @@ export function formatDate(date) {
   return `${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`;
 }
 
+// How an order's status and payment are named on screen.
+export const ORDER_STATUS = {
+  booked: 'Booked',
+  cutting: 'Cutting',
+  stitching: 'Stitching',
+  ready: 'Ready',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+};
+export const PAYMENT_STATUS = { unpaid: 'Unpaid', advance: 'Advance paid', paid: 'Paid' };
+
 // 2500 → 'Rs 2,500', 2500.5 → 'Rs 2,500.50'.
 export function formatMoney(amount) {
   if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '';

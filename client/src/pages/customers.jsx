@@ -7,7 +7,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 
 import { api } from '../api.js';
 import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
-import { formatDate, formatMoney, formatPhone, isPhone } from '../format.js';
+import { formatDate, formatMoney, formatPhone, isPhone, ORDER_STATUS, PAYMENT_STATUS } from '../format.js';
 import { useApi } from '../useApi.js';
 
 const PHONE_FORMAT = 'Phone must be 11 digits starting with 03, like 0321-4567890.';
@@ -391,15 +391,6 @@ function RegisterForm({ main, customer, initial = {}, onReload }) {
 
 // ---- Profile ---------------------------------------------------------------
 
-const STATUS = {
-  booked: 'Booked',
-  cutting: 'Cutting',
-  stitching: 'Stitching',
-  ready: 'Ready',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
-};
-const PAYMENT = { unpaid: 'Unpaid', advance: 'Advance paid', paid: 'Paid' };
 const UNIT = { in: 'in', cm: 'cm' };
 
 // Everything about one customer: details, family, orders and latest
@@ -525,10 +516,11 @@ function Orders({ orders: list }) {
                   Order {order.order_id}
                   {order.order_type === 'alteration' && ' (alteration)'}
                 </span>
-                <span className={`badge badge-${order.status}`}>{STATUS[order.status] ?? order.status}</span>
+                <span className={`badge badge-${order.status}`}>{ORDER_STATUS[order.status] ?? order.status}</span>
               </div>
               <p className="result-note">
-                Delivery {formatDate(order.delivery_date)} · {PAYMENT[order.payment_status] ?? order.payment_status},{' '}
+                Delivery {formatDate(order.delivery_date)} ·{' '}
+                {PAYMENT_STATUS[order.payment_status] ?? order.payment_status},{' '}
                 {formatMoney(order.total_price)} · Booked {formatDate(order.order_date)}
               </p>
             </li>

@@ -1,5 +1,7 @@
-// Orders: booking a new order (US-6.1).
+// Orders: the list (US-6.3) and booking a new order (US-6.1).
 //
+// /orders                     open orders by delivery date; filters and a
+//                             search by order number, phone or name
 // /orders/new                 find the customer by phone or name first
 // /orders/new?customer=<id>   the order form for that customer (the
 //                             profile's New order button opens this)
@@ -9,7 +11,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import { api } from '../api.js';
 import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
-import { formatDate, formatPhone } from '../format.js';
+import { formatDate, formatMoney, formatPhone, ORDER_STATUS, PAYMENT_STATUS } from '../format.js';
 import { useApi } from '../useApi.js';
 import { CustomerNotFound } from './customers.jsx';
 import { showValue } from './measurements.jsx';
@@ -17,11 +19,7 @@ import { showValue } from './measurements.jsx';
 const DATES_WRONG_WAY = 'The delivery date must be on or after the order date.';
 const CHECK_FIELDS = 'Some details are missing or wrong. Each one is marked above.';
 
-const PAYMENTS = [
-  ['unpaid', 'Unpaid'],
-  ['advance', 'Advance paid'],
-  ['paid', 'Paid'],
-];
+const PAYMENTS = Object.entries(PAYMENT_STATUS);
 
 // Today on this computer, as 'YYYY-MM-DD'.
 function today() {
@@ -41,6 +39,194 @@ function checkPrice(typed) {
   if (Math.round(number * 100) / 100 !== number) return 'The price can have at most 2 decimal places.';
   return null;
 }
+
+// ---- The list ------------------------------------------------------------
+
+// The first choice of each filter is the default, and stays out of the address.
+const STATUS_FILTER = [
+  ['', 'Open orders'],
+  ['all', 'All orders'],
+  ...Object.entries(ORDER_STATUS),
+];
+const PAYMENT_FILTER = [['', 'Any payment'], ...Object.entries(PAYMENT_STATUS)];
+const DUE_FILTER = [
+  ['', 'Any delivery date'],
+  ['today', 'Due today'],
+  ['week', 'Due in the next 7 days'],
+  ['overdue', 'Overdue'],
+];
+
+// Only the parts that are filled in, so the default list keeps a clean address.
+const filled = (params) => Object.fromEntries(Object.entries(params).filter(([, value]) => value));
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// How far away the delivery is, for an open order.
+function dueIn(order) {
+  if (order.status === 'delivered' || order.status === 'cancelled') return null;
+  const days = order.days_left;
+  if (order.overdue) return `${plural(-days, 'day')} overdue`;
+  if (days === 0) return 'Due today';
+  if (days === 1) return 'Due tomorrow';
+  return `Due in ${days} days`;
+}
+
+// The search and filters are kept in the address (?q=&status=&payment=&due=),
+// so Back returns to the same list and a search can be bookmarked, as for
+// customers and workers. A filter applies as soon as it is chosen.
+export function OrdersPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searched = searchParams.get('q') ?? '';
+  const status = searchParams.get('status') ?? '';
+  const payment = searchParams.get('payment') ?? '';
+  const due = searchParams.get('due') ?? '';
+  const [typed, setTyped] = useState(searched);
+  // Back and Forward change the address; the box follows it.
+  useEffect(() => setTyped(searched), [searched]);
+  const params = new URLSearchParams(filled({ q: searched, status, payment, due })).toString();
+  const result = useApi(params ? `/orders?${params}` : '/orders');
+
+  const show = (changes) => setSearchParams(filled({ q: typed.trim(), status, payment, due, ...changes }));
+
+  function submit(event) {
+    event.preventDefault();
+    show({});
+  }
+
+  const filtering = Boolean(params);
+  const filters = [
+    ['order-status', 'Status', status, 'status', STATUS_FILTER],
+    ['order-payment', 'Payment', payment, 'payment', PAYMENT_FILTER],
+    ['order-due', 'Delivery', due, 'due', DUE_FILTER],
+  ];
+
+  return (
+    <>
+      <div className="page-header">
+        <h1>Orders</h1>
+        <Link className="button" to="/orders/new">
+          + New order
+        </Link>
+      </div>
+      <form className="search" role="search" onSubmit={submit}>
+        <label htmlFor="order-search">Order number, phone number or name</label>
+        <div className="search-row">
+          <input
+            id="order-search"
+            type="search"
+            autoComplete="off"
+            maxLength={100}
+            placeholder="For example 12, 0321 or Bilal"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          <button type="submit" className="button">
+            Search
+          </button>
+        </div>
+        <div className="filters">
+          {filters.map(([htmlId, label, value, name, choices]) => (
+            <div className="filter" key={name}>
+              <label htmlFor={htmlId}>{label}</label>
+              <select id={htmlId} value={value} onChange={(event) => show({ [name]: event.target.value })}>
+                {choices.map(([choice, text]) => (
+                  <option key={choice} value={choice}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      </form>
+      <Loaded
+        result={result}
+        isEmpty={(rows) => rows.length === 0}
+        empty={filtering ? <NoOrderFound searched={searched} /> : <NoOpenOrders />}
+      >
+        {(rows) => <OrderList rows={rows} filtering={filtering} />}
+      </Loaded>
+    </>
+  );
+}
+
+function NoOpenOrders() {
+  return (
+    <EmptyState
+      title="No open orders"
+      action={
+        <Link className="button" to="/orders/new">
+          + New order
+        </Link>
+      }
+    >
+      Orders that are booked, being made or ready to collect are listed here.
+    </EmptyState>
+  );
+}
+
+function NoOrderFound({ searched }) {
+  return (
+    <EmptyState
+      title="No order found"
+      action={
+        <Link className="button button-secondary" to="/orders">
+          Show open orders
+        </Link>
+      }
+    >
+      {searched ? <>Nothing matches &ldquo;{searched}&rdquo; with these filters.</> : 'No order matches these filters.'}
+    </EmptyState>
+  );
+}
+
+function OrderList({ rows, filtering }) {
+  const count = plural(rows.length, 'order');
+  return (
+    <>
+      <p className="result-count" role="status">
+        {filtering ? `${count} found` : `${plural(rows.length, 'open order')}, by delivery date`}
+      </p>
+      <ul className="results" aria-label="Orders">
+        {rows.map((order) => (
+          <OrderRow key={order.order_id} order={order} />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function OrderRow({ order }) {
+  const when = dueIn(order);
+  return (
+    <li className={order.overdue ? 'result order-row order-overdue' : 'result order-row'}>
+      <div className="result-main">
+        <Link className="result-name" to={`/orders/${order.order_id}`}>
+          Order {order.order_id}
+          {order.order_type === 'alteration' && ' (alteration)'}
+        </Link>
+        <span className={`badge badge-${order.status}`}>{ORDER_STATUS[order.status] ?? order.status}</span>
+        {order.overdue && <span className="badge badge-overdue">Overdue</span>}
+      </div>
+      <p className="result-note">
+        <Link to={`/customers/${order.customer_id}`}>{order.customer_name}</Link>
+        {order.main_account_id && <> (family member of {order.main_account_name})</>} · {formatPhone(order.phone)}
+      </p>
+      <p className="result-note">
+        Delivery {formatDate(order.delivery_date)}
+        {when && (
+          <>
+            {' · '}
+            <span className={order.overdue ? 'order-late' : undefined}>{when}</span>
+          </>
+        )}{' '}
+        · {plural(order.number_of_garments, 'garment')} · {formatMoney(order.total_price)},{' '}
+        {PAYMENT_STATUS[order.payment_status] ?? order.payment_status}
+      </p>
+    </li>
+  );
+}
+
+// ---- New order -----------------------------------------------------------
 
 export function NewOrderPage() {
   const [searchParams] = useSearchParams();

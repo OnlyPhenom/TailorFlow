@@ -965,3 +965,25 @@ main {
     justify-self: start;
   }
 }
+
+/* ---- Order list ------------------------------------------------------- */
+
+.order-row .result-note {
+  overflow-wrap: anywhere;
+}
+
+/* An overdue order: a red edge and an "Overdue" badge, so it isn't shown
+   by colour alone. */
+.order-overdue {
+  border-left: 4px solid var(--warn);
+}
+
+.badge-overdue {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.order-late {
+  color: var(--warn);
+  font-weight: 600;
+}
