@@ -1005,6 +1005,26 @@ main {
   overflow-wrap: anywhere;
 }
 
+.payment-form {
+  display: grid;
+  gap: 0.5rem;
+  white-space: normal;
+}
+
+.payment-form select {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+.payment-field .button {
+  margin-top: 0.35rem;
+}
+
 .order-garment-details {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));

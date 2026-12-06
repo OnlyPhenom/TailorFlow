@@ -141,7 +141,8 @@ describe('order page', () => {
       Booked: '29 Nov 2026',
       Delivery: '4 Dec 2026 · 3 days overdue',
       Price: 'Rs 9,500.50',
-      Payment: 'Advance paid',
+      // An open order's payment can be changed (US-6.6).
+      Payment: 'Advance paid Change payment',
     });
     expect(screen.getByText('3 days overdue')).toHaveClass('order-late');
 
