@@ -133,13 +133,17 @@ test('the payment must be unpaid, advance or paid; an unknown order is 404 and a
   const customerId = await newCustomer('Payment Wrong');
   const orderId = await addOrder(customerId, { payment: 'advance' });
 
-  for (const wrong of [undefined, null, '', 'PAID', 'refunded', 1, ['paid']]) {
+  for (const wrong of [null, '', 'PAID', 'refunded', 1, ['paid']]) {
     const reply = await pay(orderId, wrong);
     assert.equal(reply.status, 400, JSON.stringify(wrong));
     assert.equal(reply.body.error, 'Payment must be unpaid, advance or paid.');
   }
-  const noBody = await call('PATCH', `/api/orders/${orderId}`);
-  assert.equal(noBody.status, 400);
+  // Nothing to change.
+  for (const body of [undefined, {}, { payment_status: undefined }]) {
+    const nothing = await call('PATCH', `/api/orders/${orderId}`, body);
+    assert.equal(nothing.status, 400);
+    assert.equal(nothing.body.error, 'Send the new payment_status, or status "cancelled".');
+  }
   assert.equal((await saved(orderId)).payment_status, 'advance');
 
   const unknown = await pay(999999999, 'paid');

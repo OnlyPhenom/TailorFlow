@@ -10,7 +10,8 @@
 //                      design options, in one CALL to sp_create_order (US-6.1);
 //                      with original_order_id it books an alteration of
 //                      that order (US-6.2)
-//   PATCH /api/orders/:id  change an open order's payment status (US-6.6)
+//   PATCH /api/orders/:id  change an open order's payment status (US-6.6),
+//                          or cancel a booked order (US-6.7)
 //
 // The order is for one person: a main account or a family member, who
 // each get their own orders (decision D11). It starts as 'booked'; the
@@ -382,19 +383,39 @@ router.post('/', async (req, res) => {
   res.status(201).json({ order_id: rows[0].p_order_id });
 });
 
-// Changes an open order's payment status (US-6.6): unpaid, advance or
-// paid. trg_orders_rules refuses any change to a delivered or cancelled
-// order ("Order 9 is delivered, so it can no longer be changed.", 409).
+// Changes one thing about an order:
+//   { payment_status }        an open order's payment: unpaid, advance or
+//                             paid (US-6.6)
+//   { status: 'cancelled' }   cancels a booked order (US-6.7)
+// trg_orders_rules refuses any change to a delivered or cancelled order
+// ("Order 9 is delivered, so it can no longer be changed."), and cancelling
+// once cutting has started ("Order 9 can't be cancelled because cutting
+// has already started."), both 409. The other statuses follow the garments.
 router.patch('/:id', async (req, res) => {
   const orderId = id(req.params.id, 'Order id');
   const body = isObject(req.body) ? req.body : {};
-  if (!PAYMENT_STATUSES.includes(body.payment_status)) throw badRequest(PAYMENT_WRONG);
-  const { rows } = await query(
-    'UPDATE orders SET payment_status = $1 WHERE order_id = $2 RETURNING order_id, payment_status',
-    [body.payment_status, orderId],
-  );
-  if (rows.length === 0) throw notFound('Order');
-  res.json(rows[0]);
+  const hasStatus = body.status !== undefined;
+  const hasPayment = body.payment_status !== undefined;
+  if (hasStatus && hasPayment) throw badRequest('Change the status and the payment one at a time.');
+  if (!hasStatus && !hasPayment) throw badRequest('Send the new payment_status, or status "cancelled".');
+
+  let result;
+  if (hasStatus) {
+    if (body.status !== 'cancelled') {
+      throw badRequest('Status can only be set to "cancelled" here. The other statuses follow the garments.');
+    }
+    result = await query("UPDATE orders SET status = 'cancelled' WHERE order_id = $1 RETURNING order_id, status", [
+      orderId,
+    ]);
+  } else {
+    if (!PAYMENT_STATUSES.includes(body.payment_status)) throw badRequest(PAYMENT_WRONG);
+    result = await query(
+      'UPDATE orders SET payment_status = $1 WHERE order_id = $2 RETURNING order_id, payment_status',
+      [body.payment_status, orderId],
+    );
+  }
+  if (result.rows.length === 0) throw notFound('Order');
+  res.json(result.rows[0]);
 });
 
 export default router;
