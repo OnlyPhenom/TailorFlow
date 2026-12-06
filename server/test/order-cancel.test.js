@@ -135,14 +135,14 @@ test("a delivered or cancelled order can't be cancelled (or changed)", async () 
   }
 });
 
-test('only "cancelled" can be sent as a status, never together with a payment', async () => {
+test('only "cancelled" (or "delivered", US-6.8) can be sent as a status, never together with a payment', async () => {
   const customerId = await newCustomer('Cancel Wrong');
   const orderId = await addOrder(customerId);
 
-  for (const wrong of ['delivered', 'booked', 'cutting', 'ready', 'CANCELLED', 'canceled', '', null, 1, ['cancelled']]) {
+  for (const wrong of ['booked', 'cutting', 'stitching', 'ready', 'CANCELLED', 'canceled', '', null, 1, ['cancelled']]) {
     const reply = await call('PATCH', `/api/orders/${orderId}`, { status: wrong });
     assert.equal(reply.status, 400, JSON.stringify(wrong));
-    assert.equal(reply.body.error, 'Status can only be set to "cancelled" here. The other statuses follow the garments.');
+    assert.equal(reply.body.error, 'Status can only be set to "cancelled" or "delivered" here. The other statuses follow the garments.');
   }
   const both = await call('PATCH', `/api/orders/${orderId}`, { status: 'cancelled', payment_status: 'paid' });
   assert.equal(both.status, 400);
