@@ -1025,6 +1025,47 @@ main {
   margin-top: 0.35rem;
 }
 
+/* Cancel order (US-6.7): a red outline button, then a confirmation box. */
+.order-actions {
+  margin: 0 0 1.5rem;
+}
+
+.button-danger-outline {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.button-danger {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--surface);
+}
+
+.button-danger:hover {
+  background: var(--warn);
+  border-color: var(--warn);
+  filter: brightness(0.92);
+}
+
+.confirm {
+  max-width: 40rem;
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--warn);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--warn-soft);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.confirm p {
+  margin: 0 0 0.75rem;
+}
+
+.confirm .state-error {
+  margin-top: 0.75rem;
+}
+
 .order-garment-details {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
