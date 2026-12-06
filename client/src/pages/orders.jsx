@@ -316,12 +316,16 @@ function NothingDue() {
 // Everything about one order (US-6.4): the customer, dates, price, payment,
 // status, fabrics, each garment, and the original order or alterations.
 // The API also says which actions the order allows (`actions`); the buttons
-// for them come with their stories (payment US-6.6, cancel US-6.7, deliver
-// US-6.8, dates and price US-6.9), shown only when allowed. New alteration
-// (US-6.2) is in the Alterations section.
+// for them come with their stories (cancel US-6.7, deliver US-6.8, dates
+// and price US-6.9), shown only when allowed. Change payment (US-6.6) is
+// next to the payment, and New alteration (US-6.2) in the Alterations
+// section.
 export function OrderPage() {
   const { id } = useParams();
   const { data, error, reload } = useApi(`/orders/${encodeURIComponent(id)}`);
+  // What was just changed, such as "Payment changed to Paid.".
+  const [notice, setNotice] = useState(null);
+  useEffect(() => setNotice(null), [id]);
 
   if (error?.status === 404) return <OrderNotFound id={id} />;
   if (error) return <ErrorMessage error={error} onRetry={reload} />;
@@ -355,6 +359,11 @@ export function OrderPage() {
           </>
         )}
       </p>
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
       <dl className="details order-details">
         <div>
           <dt>Phone</dt>
@@ -386,13 +395,104 @@ export function OrderPage() {
         </div>
         <div>
           <dt>Payment</dt>
-          <dd>{PAYMENT_STATUS[data.payment_status] ?? data.payment_status}</dd>
+          <dd>
+            <PaymentField
+              order={data}
+              onSaved={(label) => {
+                setNotice(`Payment changed to ${label}.`);
+                reload();
+              }}
+            />
+          </dd>
         </div>
       </dl>
       <OrderFabrics fabrics={data.fabrics} garments={data.garments} />
       <OrderGarments garments={data.garments} />
       <Alterations order={data} />
     </>
+  );
+}
+
+// The payment, with Change payment when the order allows it (US-6.6): not
+// for a delivered or cancelled order. The new payment is saved straight
+// away, and the order is loaded again so what follows from it (such as
+// whether it can be delivered) is up to date.
+function PaymentField({ order, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [choice, setChoice] = useState(order.payment_status);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  // Set straight away, so a second click can't send a second request.
+  const busy = useRef(false);
+  const label = PAYMENT_STATUS[order.payment_status] ?? order.payment_status;
+
+  if (!order.actions?.change_payment?.allowed) return label;
+  if (!editing) {
+    return (
+      <span className="payment-field">
+        {label}{' '}
+        <button
+          type="button"
+          className="button button-small button-secondary"
+          onClick={() => {
+            setChoice(order.payment_status);
+            setError(null);
+            setEditing(true);
+          }}
+        >
+          Change payment
+        </button>
+      </span>
+    );
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy.current) return;
+    // Nothing changed: nothing to send.
+    if (choice === order.payment_status) {
+      setEditing(false);
+      return;
+    }
+    busy.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/orders/${order.order_id}`, { method: 'PATCH', body: { payment_status: choice } });
+      setEditing(false);
+      onSaved(PAYMENT_STATUS[choice]);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="payment-form" onSubmit={save}>
+      <select aria-label="New payment" value={choice} onChange={(event) => setChoice(event.target.value)}>
+        {PAYMENTS.map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+      <div className="form-actions">
+        <button type="submit" className="button button-small" disabled={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+        <button
+          type="button"
+          className="button button-small button-secondary"
+          disabled={saving}
+          onClick={() => setEditing(false)}
+        >
+          Cancel
+        </button>
+      </div>
+      {error && <ErrorMessage error={error} />}
+    </form>
   );
 }
 

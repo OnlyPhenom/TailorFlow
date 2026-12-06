@@ -10,6 +10,7 @@
 //                      design options, in one CALL to sp_create_order (US-6.1);
 //                      with original_order_id it books an alteration of
 //                      that order (US-6.2)
+//   PATCH /api/orders/:id  change an open order's payment status (US-6.6)
 //
 // The order is for one person: a main account or a family member, who
 // each get their own orders (decision D11). It starts as 'booked'; the
@@ -379,6 +380,21 @@ router.post('/', async (req, res) => {
     ],
   );
   res.status(201).json({ order_id: rows[0].p_order_id });
+});
+
+// Changes an open order's payment status (US-6.6): unpaid, advance or
+// paid. trg_orders_rules refuses any change to a delivered or cancelled
+// order ("Order 9 is delivered, so it can no longer be changed.", 409).
+router.patch('/:id', async (req, res) => {
+  const orderId = id(req.params.id, 'Order id');
+  const body = isObject(req.body) ? req.body : {};
+  if (!PAYMENT_STATUSES.includes(body.payment_status)) throw badRequest(PAYMENT_WRONG);
+  const { rows } = await query(
+    'UPDATE orders SET payment_status = $1 WHERE order_id = $2 RETURNING order_id, payment_status',
+    [body.payment_status, orderId],
+  );
+  if (rows.length === 0) throw notFound('Order');
+  res.json(rows[0]);
 });
 
 export default router;
