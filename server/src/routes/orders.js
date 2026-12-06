@@ -1,7 +1,9 @@
 // Orders.
 //
-//   GET  /api/orders   find orders by status, payment and due date, and by
-//                      order number, phone or name (US-6.3)
+//   GET  /api/orders       find orders by status, payment and due date, and
+//                          by order number, phone or name (US-6.3)
+//   GET  /api/orders/:id   one order with its customer, fabrics, garments,
+//                          alterations and the actions it allows (US-6.4)
 //   POST /api/orders   book a new order with its fabrics, garments and
 //                      design options, in one CALL to sp_create_order (US-6.1)
 //
@@ -183,6 +185,99 @@ router.get('/', async (req, res) => {
     [status, payment, due, digits, name],
   );
   res.json(rows);
+});
+
+const allowed = { allowed: true };
+const refused = (reason) => ({ allowed: false, reason });
+
+// What can be done to the order now, with the reason when something can't.
+// The same rules as the triggers (trg_orders_rules), so the page shows only
+// what the database will accept; the database still checks each change.
+// The buttons come with their stories: payment US-6.6, cancel US-6.7,
+// deliver US-6.8, dates and price US-6.9, alteration US-6.2.
+function actionsFor(order, garments) {
+  const n = order.order_id;
+  if (order.status === 'delivered' || order.status === 'cancelled') {
+    const locked = refused(`Order ${n} is ${order.status}, so it can no longer be changed.`);
+    return {
+      change_payment: locked,
+      edit: locked,
+      cancel: locked,
+      deliver: locked,
+      new_alteration:
+        order.status === 'delivered'
+          ? allowed
+          : refused(`Only delivered orders can be altered. Order ${n} was cancelled.`),
+    };
+  }
+
+  const missing = [];
+  if (order.status !== 'ready') {
+    const left = garments.filter((garment) => garment.status !== 'completed').length;
+    const total = `${garments.length} garment${garments.length === 1 ? '' : 's'}`;
+    missing.push(`${left} of ${total} ${left === 1 ? 'is' : 'are'} not completed yet`);
+  }
+  if (order.payment_status !== 'paid') missing.push("the payment isn't marked as paid");
+
+  return {
+    change_payment: allowed,
+    edit: allowed,
+    cancel:
+      order.status === 'booked'
+        ? allowed
+        : refused(`Order ${n} can't be cancelled because cutting has already started.`),
+    deliver: missing.length === 0 ? allowed : refused(`Order ${n} can't be delivered yet: ${missing.join(', and ')}.`),
+    new_alteration: refused(`Only delivered orders can be altered. Order ${n} is still ${order.status}.`),
+  };
+}
+
+// Everything about one order. A family member's order shows the family's
+// phone and address. Each garment's options come from vw_garment_details
+// as "Collar: Band, Cuff: Round".
+router.get('/:id', async (req, res) => {
+  const orderId = id(req.params.id, 'Order id');
+  const { rows } = await query(
+    `SELECT o.order_id, o.order_type, o.original_order_id,
+            o.customer_id, c.name AS customer_name, c.main_account_id, m.name AS main_account_name,
+            COALESCE(c.phone, m.phone) AS phone, COALESCE(c.address, m.address) AS address,
+            o.order_date, o.delivery_date, o.delivery_date - CURRENT_DATE AS days_left,
+            (o.delivery_date < CURRENT_DATE AND o.status NOT IN ('delivered', 'cancelled')) AS overdue,
+            o.number_of_garments, o.total_price, o.status, o.payment_status
+     FROM   orders o
+     JOIN   customer c      ON c.customer_id = o.customer_id
+     LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+     WHERE  o.order_id = $1`,
+    [orderId],
+  );
+  if (rows.length === 0) throw notFound('Order');
+  const order = rows[0];
+
+  const fabrics = await query('SELECT fabric_id, fabric_type, color FROM fabric WHERE order_id = $1 ORDER BY fabric_id', [
+    orderId,
+  ]);
+  const garments = await query(
+    `SELECT garment_id, garment_type_id, type_name, fabric_id, fabric_type, color,
+            worker_id, worker_name, worker_role, status, notes, options
+     FROM   vw_garment_details
+     WHERE  order_id = $1
+     ORDER  BY garment_id`,
+    [orderId],
+  );
+  const alterations = await query(
+    `SELECT order_id, order_date, delivery_date, status
+     FROM   orders
+     WHERE  original_order_id = $1
+     ORDER  BY order_id`,
+    [orderId],
+  );
+
+  res.json({
+    ...order,
+    fabrics: fabrics.rows,
+    garments: garments.rows,
+    alterations: alterations.rows,
+    actions: actionsFor(order, garments.rows),
+  });
 });
 
 // Body:

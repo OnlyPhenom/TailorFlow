@@ -31,6 +31,12 @@ export const ORDER_STATUS = {
   cancelled: 'Cancelled',
 };
 export const PAYMENT_STATUS = { unpaid: 'Unpaid', advance: 'Advance paid', paid: 'Paid' };
+export const GARMENT_STATUS = {
+  not_started: 'Not started',
+  cutting: 'Cutting',
+  stitching: 'Stitching',
+  completed: 'Completed',
+};
 
 // 2500 → 'Rs 2,500', 2500.5 → 'Rs 2,500.50'.
 export function formatMoney(amount) {

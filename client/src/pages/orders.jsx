@@ -1,20 +1,29 @@
-// Orders: the list (US-6.3) and booking a new order (US-6.1).
+// Orders: the list (US-6.3), one order (US-6.4) and booking a new order (US-6.1).
 //
 // /orders                     open orders by delivery date; filters and a
 //                             search by order number, phone or name
 // /orders/new                 find the customer by phone or name first
+// /orders/<id>                everything about one order
 // /orders/new?customer=<id>   the order form for that customer (the
 //                             profile's New order button opens this)
 
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { api } from '../api.js';
 import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
-import { formatDate, formatMoney, formatPhone, ORDER_STATUS, PAYMENT_STATUS } from '../format.js';
+import {
+  formatDate,
+  formatMoney,
+  formatPhone,
+  GARMENT_STATUS,
+  ORDER_STATUS,
+  PAYMENT_STATUS,
+} from '../format.js';
 import { useApi } from '../useApi.js';
 import { CustomerNotFound } from './customers.jsx';
 import { showValue } from './measurements.jsx';
+import { roleLabel } from './workers.jsx';
 
 const DATES_WRONG_WAY = 'The delivery date must be on or after the order date.';
 const CHECK_FIELDS = 'Some details are missing or wrong. Each one is marked above.';
@@ -223,6 +232,223 @@ function OrderRow({ order }) {
         {PAYMENT_STATUS[order.payment_status] ?? order.payment_status}
       </p>
     </li>
+  );
+}
+
+// ---- One order -------------------------------------------------------------
+
+// Everything about one order (US-6.4): the customer, dates, price, payment,
+// status, fabrics, each garment, and the original order or alterations.
+// The API also says which actions the order allows (`actions`); the buttons
+// for them come with their stories (payment US-6.6, cancel US-6.7, deliver
+// US-6.8, dates and price US-6.9, alteration US-6.2), shown only when allowed.
+export function OrderPage() {
+  const { id } = useParams();
+  const { data, error, reload } = useApi(`/orders/${encodeURIComponent(id)}`);
+
+  if (error?.status === 404) return <OrderNotFound id={id} />;
+  if (error) return <ErrorMessage error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+
+  const when = dueIn(data);
+  return (
+    <>
+      <div className="page-header">
+        <h1>
+          Order {data.order_id}
+          {data.order_type === 'alteration' && ' (alteration)'}
+        </h1>
+        <div className="order-badges">
+          <span className={`badge badge-${data.status}`}>{ORDER_STATUS[data.status] ?? data.status}</span>
+          {data.overdue && <span className="badge badge-overdue">Overdue</span>}
+        </div>
+      </div>
+      <p className="lead">
+        For <Link to={`/customers/${data.customer_id}`}>{data.customer_name}</Link>
+        {data.main_account_id && (
+          <>
+            {' '}
+            (family member of <Link to={`/customers/${data.main_account_id}`}>{data.main_account_name}</Link>)
+          </>
+        )}
+        {data.original_order_id && (
+          <>
+            {' · '}
+            Alteration of <Link to={`/orders/${data.original_order_id}`}>Order {data.original_order_id}</Link>
+          </>
+        )}
+      </p>
+      <dl className="details order-details">
+        <div>
+          <dt>Phone</dt>
+          <dd>{formatPhone(data.phone)}</dd>
+        </div>
+        <div>
+          <dt>Address</dt>
+          <dd>{data.address}</dd>
+        </div>
+        <div>
+          <dt>Booked</dt>
+          <dd>{formatDate(data.order_date)}</dd>
+        </div>
+        <div>
+          <dt>Delivery</dt>
+          <dd>
+            {formatDate(data.delivery_date)}
+            {when && (
+              <>
+                {' · '}
+                <span className={data.overdue ? 'order-late' : undefined}>{when}</span>
+              </>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Price</dt>
+          <dd>{formatMoney(data.total_price)}</dd>
+        </div>
+        <div>
+          <dt>Payment</dt>
+          <dd>{PAYMENT_STATUS[data.payment_status] ?? data.payment_status}</dd>
+        </div>
+      </dl>
+      <OrderFabrics fabrics={data.fabrics} garments={data.garments} />
+      <OrderGarments garments={data.garments} />
+      <Alterations order={data} />
+    </>
+  );
+}
+
+function OrderNotFound({ id }) {
+  return (
+    <>
+      <h1>Order not found</h1>
+      <EmptyState
+        title={`There is no order ${id}.`}
+        action={
+          <Link className="button" to="/orders">
+            Go to Orders
+          </Link>
+        }
+      />
+    </>
+  );
+}
+
+function OrderSection({ id, title, children }) {
+  return (
+    <section className="section" aria-labelledby={id}>
+      <div className="section-header">
+        <h2 id={id}>{title}</h2>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// Each fabric with the garments made from it ("for garments 1 and 3").
+function OrderFabrics({ fabrics, garments }) {
+  const numbersOf = (fabricId) =>
+    garments.flatMap((garment, index) => (garment.fabric_id === fabricId ? [index + 1] : []));
+  const usedBy = (numbers) =>
+    numbers.length === 1
+      ? `for garment ${numbers[0]}`
+      : `for garments ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`;
+  return (
+    <OrderSection id="order-fabrics" title="Fabrics">
+      <ul className="results" aria-labelledby="order-fabrics">
+        {fabrics.map((fabric) => {
+          const numbers = numbersOf(fabric.fabric_id);
+          return (
+            <li key={fabric.fabric_id} className="result result-main">
+              <span className="result-name">
+                {fabric.fabric_type}, {fabric.color}
+              </span>
+              {numbers.length > 0 && <span className="muted">{usedBy(numbers)}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </OrderSection>
+  );
+}
+
+function OrderGarments({ garments }) {
+  return (
+    <OrderSection id="order-garments" title={`Garments (${garments.length})`}>
+      <ul className="results" aria-labelledby="order-garments">
+        {garments.map((garment, index) => (
+          <li key={garment.garment_id} className="result order-garment">
+            <div className="result-main">
+              <span className="result-name">
+                Garment {index + 1}: {garment.type_name}
+              </span>
+              <span className="badge">{GARMENT_STATUS[garment.status] ?? garment.status}</span>
+            </div>
+            <dl className="order-garment-details">
+              <div>
+                <dt>Fabric</dt>
+                <dd>
+                  {garment.fabric_type}, {garment.color}
+                </dd>
+              </div>
+              <div>
+                <dt>Design options</dt>
+                <dd>{garment.options || 'None'}</dd>
+              </div>
+              <div>
+                <dt>Worker</dt>
+                <dd>
+                  {garment.worker_id ? (
+                    <>
+                      <Link to={`/workers/${garment.worker_id}`}>{garment.worker_name}</Link> (
+                      {roleLabel(garment.worker_role)})
+                    </>
+                  ) : (
+                    'Not assigned yet'
+                  )}
+                </dd>
+              </div>
+              {garment.notes && (
+                <div>
+                  <dt>Notes</dt>
+                  <dd>{garment.notes}</dd>
+                </div>
+              )}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </OrderSection>
+  );
+}
+
+// The alterations made to this order. Only a delivered order can have them,
+// so for others the section is left out.
+function Alterations({ order }) {
+  if (order.alterations.length === 0 && order.status !== 'delivered') return null;
+  return (
+    <OrderSection id="order-alterations" title="Alterations">
+      {order.alterations.length === 0 ? (
+        <p className="muted">No alterations of this order.</p>
+      ) : (
+        <ul className="results" aria-labelledby="order-alterations">
+          {order.alterations.map((alteration) => (
+            <li key={alteration.order_id} className="result result-main">
+              <Link className="result-name" to={`/orders/${alteration.order_id}`}>
+                Order {alteration.order_id}
+              </Link>
+              <span className={`badge badge-${alteration.status}`}>
+                {ORDER_STATUS[alteration.status] ?? alteration.status}
+              </span>
+              <span className="muted">
+                Booked {formatDate(alteration.order_date)} · Delivery {formatDate(alteration.delivery_date)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </OrderSection>
   );
 }
 

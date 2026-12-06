@@ -987,3 +987,36 @@ main {
   color: var(--warn);
   font-weight: 600;
 }
+
+/* ---- One order -------------------------------------------------------- */
+
+.order-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.order-details {
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+}
+
+.order-details dd,
+.order-garment-details dd {
+  overflow-wrap: anywhere;
+}
+
+.order-garment-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0.6rem 0 0;
+}
+
+.order-garment-details dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.order-garment-details dd {
+  margin: 0;
+}
