@@ -63,6 +63,27 @@ function fakeApi({ workers = () => [ZUBAIR, AKRAM], onPut = (body, id) => json(2
       const worker = workers().find((w) => w.worker_id === id);
       return worker ? json(200, worker) : json(404, { error: 'Worker not found.' });
     }
+    // The order page a garment links to (US-6.4).
+    const order = url.match(/^\/api\/orders\/(\d+)$/);
+    if (order) {
+      return json(200, {
+        order_id: Number(order[1]),
+        order_type: 'new',
+        customer_id: 9,
+        customer_name: 'Kamran Ali',
+        phone: '03000000109',
+        order_date: '2026-12-01',
+        delivery_date: '2026-12-12',
+        days_left: 5,
+        overdue: false,
+        total_price: 3000,
+        status: 'booked',
+        payment_status: 'unpaid',
+        fabrics: [],
+        garments: [],
+        alterations: [],
+      });
+    }
     return json(404, { error: 'Not found.' });
   });
   return { puts, loads };

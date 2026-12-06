@@ -12,8 +12,8 @@ import {
 } from './pages/customers.jsx';
 import { AddGarmentTypePage, EditGarmentTypePage, GarmentTypePage, GarmentTypesPage } from './pages/garment-types.jsx';
 import { MeasurementHistoryPage, RecordMeasurementsPage } from './pages/measurements.jsx';
-import { NewOrderPage, OrdersPage } from './pages/orders.jsx';
-import { HomePage, NotFoundPage, OrderPage } from './pages/pages.jsx';
+import { NewOrderPage, OrderPage, OrdersPage } from './pages/orders.jsx';
+import { HomePage, NotFoundPage } from './pages/pages.jsx';
 import { AddWorkerPage, EditWorkerPage, WorkerPage, WorkersPage } from './pages/workers.jsx';
 
 export function App() {

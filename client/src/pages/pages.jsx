@@ -3,7 +3,7 @@
 // (customers.jsx in Epic 2, garment-types.jsx in Epic 3, workers.jsx in Epic 5,
 // orders.jsx in Epics 6 and 7); until then the page says so.
 
-import { Link, useParams } from 'react-router';
+import { Link } from 'react-router';
 
 import { EmptyState } from '../components/States.jsx';
 
@@ -26,26 +26,6 @@ export function HomePage() {
   return (
     <Page title="Home">
       <NotBuiltYet />
-    </Page>
-  );
-}
-
-// A worker's garments link to their order (US-5.3). The order page itself
-// is built in US-6.4.
-export function OrderPage() {
-  const { id } = useParams();
-  return (
-    <Page title={`Order ${id}`}>
-      <EmptyState
-        title="Nothing here yet"
-        action={
-          <Link className="button" to="/orders">
-            Go to Orders
-          </Link>
-        }
-      >
-        The order page is still being built.
-      </EmptyState>
     </Page>
   );
 }

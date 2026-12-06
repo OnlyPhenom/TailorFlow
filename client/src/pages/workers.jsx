@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 
 import { api } from '../api.js';
 import { EmptyState, ErrorMessage, Loaded, Loading } from '../components/States.jsx';
-import { formatDate, formatPhone, isPhone } from '../format.js';
+import { formatDate, formatPhone, GARMENT_STATUS, isPhone } from '../format.js';
 import { useApi } from '../useApi.js';
 
 const ROLES = [
@@ -15,20 +15,13 @@ const ROLES = [
   ['embroiderer', 'Embroiderer'],
   ['finisher', 'Finisher'],
 ];
-const roleLabel = (role) => ROLES.find(([value]) => value === role)?.[1] ?? role;
+export const roleLabel = (role) => ROLES.find(([value]) => value === role)?.[1] ?? role;
 
 const AVAILABILITY = [
   ['', 'Anyone'],
   ['true', 'Available'],
   ['false', 'Unavailable'],
 ];
-
-const GARMENT_STATUS = {
-  not_started: 'Not started',
-  cutting: 'Cutting',
-  stitching: 'Stitching',
-  completed: 'Completed',
-};
 
 const PHONE_FORMAT = 'Phone must be 11 digits starting with 03, like 0321-4567890.';
 
