@@ -142,7 +142,7 @@ test('the payment must be unpaid, advance or paid; an unknown order is 404 and a
   for (const body of [undefined, {}, { payment_status: undefined }]) {
     const nothing = await call('PATCH', `/api/orders/${orderId}`, body);
     assert.equal(nothing.status, 400);
-    assert.equal(nothing.body.error, 'Send the new payment_status, or status "cancelled".');
+    assert.equal(nothing.body.error, 'Send the new payment_status, or status "cancelled" or "delivered".');
   }
   assert.equal((await saved(orderId)).payment_status, 'advance');
 

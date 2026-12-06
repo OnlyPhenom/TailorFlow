@@ -11,7 +11,8 @@
 //                      with original_order_id it books an alteration of
 //                      that order (US-6.2)
 //   PATCH /api/orders/:id  change an open order's payment status (US-6.6),
-//                          or cancel a booked order (US-6.7)
+//                          cancel a booked order (US-6.7), or deliver a
+//                          ready, paid order (US-6.8)
 //
 // The order is for one person: a main account or a family member, who
 // each get their own orders (decision D11). It starts as 'booked'; the
@@ -387,24 +388,31 @@ router.post('/', async (req, res) => {
 //   { payment_status }        an open order's payment: unpaid, advance or
 //                             paid (US-6.6)
 //   { status: 'cancelled' }   cancels a booked order (US-6.7)
+//   { status: 'delivered' }   hands a ready, paid order over, every garment
+//                             together (US-6.8)
 // trg_orders_rules refuses any change to a delivered or cancelled order
-// ("Order 9 is delivered, so it can no longer be changed."), and cancelling
+// ("Order 9 is delivered, so it can no longer be changed."), cancelling
 // once cutting has started ("Order 9 can't be cancelled because cutting
-// has already started."), both 409. The other statuses follow the garments.
+// has already started."), and delivering before the order is ready and
+// paid, all 409. The other statuses follow the garments.
 router.patch('/:id', async (req, res) => {
   const orderId = id(req.params.id, 'Order id');
   const body = isObject(req.body) ? req.body : {};
   const hasStatus = body.status !== undefined;
   const hasPayment = body.payment_status !== undefined;
   if (hasStatus && hasPayment) throw badRequest('Change the status and the payment one at a time.');
-  if (!hasStatus && !hasPayment) throw badRequest('Send the new payment_status, or status "cancelled".');
+  if (!hasStatus && !hasPayment) throw badRequest('Send the new payment_status, or status "cancelled" or "delivered".');
 
   let result;
   if (hasStatus) {
-    if (body.status !== 'cancelled') {
-      throw badRequest('Status can only be set to "cancelled" here. The other statuses follow the garments.');
+    if (body.status !== 'cancelled' && body.status !== 'delivered') {
+      throw badRequest(
+        'Status can only be set to "cancelled" or "delivered" here. The other statuses follow the garments.',
+      );
     }
-    result = await query("UPDATE orders SET status = 'cancelled' WHERE order_id = $1 RETURNING order_id, status", [
+    if (body.status === 'delivered') await checkDeliverable(orderId);
+    result = await query('UPDATE orders SET status = $1 WHERE order_id = $2 RETURNING order_id, status', [
+      body.status,
       orderId,
     ]);
   } else {
@@ -417,5 +425,17 @@ router.patch('/:id', async (req, res) => {
   if (result.rows.length === 0) throw notFound('Order');
   res.json(result.rows[0]);
 });
+
+// Before delivering, says everything that's missing at once ("Order 9
+// can't be delivered yet: 2 of 3 garments are not completed yet, and the
+// payment isn't marked as paid."), the same reason the order page shows.
+// The trigger only names the first problem, and still has the last word.
+async function checkDeliverable(orderId) {
+  const { rows } = await query('SELECT order_id, status, payment_status FROM orders WHERE order_id = $1', [orderId]);
+  if (rows.length === 0) throw notFound('Order');
+  const garments = await query('SELECT status FROM vw_garment_details WHERE order_id = $1', [orderId]);
+  const deliver = actionsFor(rows[0], garments.rows).deliver;
+  if (!deliver.allowed) throw new HttpError(409, deliver.reason);
+}
 
 export default router;
