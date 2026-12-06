@@ -11,8 +11,9 @@
 //                      with original_order_id it books an alteration of
 //                      that order (US-6.2)
 //   PATCH /api/orders/:id  change an open order's payment status (US-6.6),
-//                          cancel a booked order (US-6.7), or deliver a
-//                          ready, paid order (US-6.8)
+//                          cancel a booked order (US-6.7), deliver a
+//                          ready, paid order (US-6.8), or change an open
+//                          order's delivery date and price (US-6.9)
 //
 // The order is for one person: a main account or a family member, who
 // each get their own orders (decision D11). It starts as 'booked'; the
@@ -38,6 +39,9 @@ const router = Router();
 
 const DATES_WRONG_WAY = 'The delivery date must be on or after the order date.';
 const PAYMENT_WRONG = 'Payment must be unpaid, advance or paid.';
+const ONE_AT_A_TIME = 'Change one thing at a time: the status, the payment, or the delivery date and price.';
+const NOTHING_TO_CHANGE =
+  'Send what to change: payment_status, status ("cancelled" or "delivered"), or delivery_date and total_price.';
 
 const STATUS_FILTERS = ['open', 'all', ...ORDER_STATUSES];
 const DUE_FILTERS = ['today', 'week', 'overdue'];
@@ -390,6 +394,9 @@ router.post('/', async (req, res) => {
 //   { status: 'cancelled' }   cancels a booked order (US-6.7)
 //   { status: 'delivered' }   hands a ready, paid order over, every garment
 //                             together (US-6.8)
+//   { delivery_date, total_price }
+//                             an open order's delivery date and/or price,
+//                             checked as on New order (US-6.9)
 // trg_orders_rules refuses any change to a delivered or cancelled order
 // ("Order 9 is delivered, so it can no longer be changed."), cancelling
 // once cutting has started ("Order 9 can't be cancelled because cutting
@@ -400,11 +407,26 @@ router.patch('/:id', async (req, res) => {
   const body = isObject(req.body) ? req.body : {};
   const hasStatus = body.status !== undefined;
   const hasPayment = body.payment_status !== undefined;
-  if (hasStatus && hasPayment) throw badRequest('Change the status and the payment one at a time.');
-  if (!hasStatus && !hasPayment) throw badRequest('Send the new payment_status, or status "cancelled" or "delivered".');
+  const hasDetails = body.delivery_date !== undefined || body.total_price !== undefined;
+  const kinds = [hasStatus, hasPayment, hasDetails].filter(Boolean).length;
+  if (kinds > 1) throw badRequest(ONE_AT_A_TIME);
+  if (kinds === 0) throw badRequest(NOTHING_TO_CHANGE);
 
   let result;
-  if (hasStatus) {
+  if (hasDetails) {
+    // Left out means "keep it". The dates' order is checked by
+    // chk_orders_dates against the order's own order date (400).
+    const deliveryDate = body.delivery_date === undefined ? null : date(body.delivery_date, 'Delivery date');
+    const totalPrice = body.total_price === undefined ? null : price(body.total_price);
+    result = await query(
+      `UPDATE orders
+       SET    delivery_date = COALESCE($1::date, delivery_date),
+              total_price   = COALESCE($2::numeric, total_price)
+       WHERE  order_id = $3
+       RETURNING order_id, order_date, delivery_date, total_price`,
+      [deliveryDate, totalPrice, orderId],
+    );
+  } else if (hasStatus) {
     if (body.status !== 'cancelled' && body.status !== 'delivered') {
       throw badRequest(
         'Status can only be set to "cancelled" or "delivered" here. The other statuses follow the garments.',
