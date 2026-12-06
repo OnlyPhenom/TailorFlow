@@ -1,8 +1,10 @@
-// Orders: the list (US-6.3), one order (US-6.4), booking a new order
-// (US-6.1) and an alteration order (US-6.2).
+// Orders: the list (US-6.3), upcoming deliveries (US-6.5), one order
+// (US-6.4), booking a new order (US-6.1) and an alteration order (US-6.2).
 //
 // /orders                     open orders by delivery date; filters and a
 //                             search by order number, phone or name
+// /orders/upcoming            open orders due in the next 7 days, and
+//                             overdue ones
 // /orders/new                 find the customer by phone or name first
 // /orders/<id>                everything about one order
 // /orders/new?customer=<id>   the order form for that customer (the
@@ -116,9 +118,14 @@ export function OrdersPage() {
     <>
       <div className="page-header">
         <h1>Orders</h1>
-        <Link className="button" to="/orders/new">
-          + New order
-        </Link>
+        <div className="actions">
+          <Link className="button button-secondary" to="/orders/upcoming">
+            Upcoming deliveries
+          </Link>
+          <Link className="button" to="/orders/new">
+            + New order
+          </Link>
+        </div>
       </div>
       <form className="search" role="search" onSubmit={submit}>
         <label htmlFor="order-search">Order number, phone number or name</label>
@@ -236,6 +243,71 @@ function OrderRow({ order }) {
         {PAYMENT_STATUS[order.payment_status] ?? order.payment_status}
       </p>
     </li>
+  );
+}
+
+// ---- Upcoming deliveries ---------------------------------------------------
+
+// Open orders due in the next 7 days, and overdue ones (US-6.5), from
+// vw_upcoming_orders. They are grouped as overdue, due today and the rest
+// of the week, each soonest first, so what needs doing first is on top.
+const UPCOMING_GROUPS = [
+  ['upcoming-overdue', 'Overdue', (order) => order.overdue],
+  ['upcoming-today', 'Due today', (order) => order.days_left === 0],
+  ['upcoming-week', 'Due in the next 7 days', (order) => order.days_left > 0],
+];
+
+export function UpcomingPage() {
+  const result = useApi('/orders/upcoming');
+  return (
+    <>
+      <div className="page-header">
+        <h1>Upcoming deliveries</h1>
+      </div>
+      <p className="lead">Open orders due in the next 7 days, and overdue ones, soonest first.</p>
+      <Loaded result={result} isEmpty={(rows) => rows.length === 0} empty={<NothingDue />}>
+        {(rows) => <UpcomingList rows={rows} />}
+      </Loaded>
+    </>
+  );
+}
+
+function UpcomingList({ rows }) {
+  const overdue = rows.filter((order) => order.overdue).length;
+  return (
+    <>
+      <p className="result-count" role="status">
+        {plural(rows.length, 'order')} to deliver{overdue > 0 && `, ${overdue} of them overdue`}
+      </p>
+      {UPCOMING_GROUPS.map(([id, title, inGroup]) => {
+        const group = rows.filter(inGroup);
+        if (group.length === 0) return null;
+        return (
+          <OrderSection key={id} id={id} title={`${title} (${group.length})`}>
+            <ul className="results" aria-labelledby={id}>
+              {group.map((order) => (
+                <OrderRow key={order.order_id} order={order} />
+              ))}
+            </ul>
+          </OrderSection>
+        );
+      })}
+    </>
+  );
+}
+
+function NothingDue() {
+  return (
+    <EmptyState
+      title="Nothing due in the next 7 days"
+      action={
+        <Link className="button button-secondary" to="/orders">
+          Go to Orders
+        </Link>
+      }
+    >
+      No open order is overdue or due in the next 7 days.
+    </EmptyState>
   );
 }
 
