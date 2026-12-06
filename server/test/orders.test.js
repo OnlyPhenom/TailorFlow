@@ -1,6 +1,7 @@
-// US-6.1: create an order. Each test adds its own customers (phones
-// 0300558xxxx), and the file adds its own garment types and options, so
-// the tests don't depend on each other or on other test files.
+// US-6.1: create an order, and US-6.2: create an alteration order. Each
+// test adds its own customers (phones 0300558xxxx), and the file adds its
+// own garment types, options and worker, so the tests don't depend on each
+// other or on other test files.
 
 import './env.js';
 
@@ -459,4 +460,148 @@ test('if the database refuses part-way, nothing is saved and its message is pass
   assert.equal(await ordersOf(customerId), 0);
   const fabrics = await pool.query('SELECT count(*)::int AS n FROM fabric WHERE fabric_type LIKE $1', ['Refused %']);
   assert.equal(fabrics.rows[0].n, 0);
+});
+
+// US-6.2: alteration orders.
+
+// Hands an order over: every garment completed (by this file's worker),
+// paid, then delivered.
+let workerId;
+async function deliver(orderId) {
+  if (!workerId) {
+    const { rows } = await pool.query(
+      "INSERT INTO worker (name, phone, role) VALUES ('Order Stitcher', '03005589001', 'stitcher') RETURNING worker_id",
+    );
+    workerId = rows[0].worker_id;
+  }
+  await pool.query(
+    `UPDATE garment SET worker_id = $1, status = 'completed'
+     WHERE  fabric_id IN (SELECT fabric_id FROM fabric WHERE order_id = $2)`,
+    [workerId, orderId],
+  );
+  await pool.query("UPDATE orders SET payment_status = 'paid', status = 'delivered' WHERE order_id = $1", [orderId]);
+}
+
+async function bookFor(customerId, changes) {
+  const reply = await book(order(customerId, changes));
+  assert.equal(reply.status, 201, reply.body.error);
+  return reply.body.order_id;
+}
+
+const savedOrder = async (orderId) =>
+  (
+    await pool.query(
+      `SELECT customer_id, order_type, original_order_id, to_char(order_date, 'YYYY-MM-DD') AS order_date,
+              to_char(delivery_date, 'YYYY-MM-DD') AS delivery_date, total_price::float AS total_price,
+              payment_status, status, number_of_garments
+       FROM orders WHERE order_id = $1`,
+      [orderId],
+    )
+  ).rows[0];
+
+test('an alteration of a delivered order has its own dates, price and payment, and the original lists it', async () => {
+  const customerId = await newCustomer('Order Altered');
+  const originalId = await bookFor(customerId, {
+    order_date: '2026-11-20',
+    delivery_date: '2026-11-30',
+    total_price: 6000,
+    payment_status: 'paid',
+  });
+  await deliver(originalId);
+  const before = await savedOrder(originalId);
+
+  const reply = await book(
+    order(customerId, {
+      original_order_id: originalId,
+      order_date: '2026-12-06',
+      delivery_date: '2026-12-09',
+      total_price: 800,
+      payment_status: 'unpaid',
+      fabrics: [{ fabric_type: 'Lawn', color: 'White' }],
+      garments: [{ garment_type_id: kurta.id, fabric_index: 0, notes: 'Take in the sleeves' }],
+    }),
+  );
+  assert.equal(reply.status, 201, reply.body.error);
+  const alterationId = reply.body.order_id;
+  assert.deepEqual(await savedOrder(alterationId), {
+    customer_id: customerId,
+    order_type: 'alteration',
+    original_order_id: originalId,
+    order_date: '2026-12-06',
+    delivery_date: '2026-12-09',
+    total_price: 800,
+    payment_status: 'unpaid',
+    status: 'booked',
+    number_of_garments: 1,
+  });
+  // The original order is not changed.
+  assert.deepEqual(await savedOrder(originalId), before);
+
+  // A second alteration of the same order is fine too; the original lists
+  // both, each with its own dates and status.
+  const secondId = await bookFor(customerId, {
+    original_order_id: String(originalId),
+    order_date: '2026-12-07',
+    delivery_date: '2026-12-12',
+  });
+  const original = await call('GET', `/api/orders/${originalId}`);
+  assert.deepEqual(original.body.alterations, [
+    { order_id: alterationId, order_date: '2026-12-06', delivery_date: '2026-12-09', status: 'booked' },
+    { order_id: secondId, order_date: '2026-12-07', delivery_date: '2026-12-12', status: 'booked' },
+  ]);
+  const alteration = await call('GET', `/api/orders/${alterationId}`);
+  assert.equal(alteration.body.order_type, 'alteration');
+  assert.equal(alteration.body.original_order_id, originalId);
+});
+
+test('only a delivered order of the same customer can be the original', async () => {
+  const mainId = await newCustomer('Order Alter Main');
+  const memberId = await newCustomer('Order Alter Member', mainId);
+  const otherId = await newCustomer('Order Alter Other');
+
+  const delivered = await bookFor(mainId);
+  await deliver(delivered);
+  const open = await bookFor(mainId);
+  const cancelled = await bookFor(mainId);
+  await pool.query("UPDATE orders SET status = 'cancelled' WHERE order_id = $1", [cancelled]);
+  // An alteration that is itself delivered can be altered again.
+  const alteration = await bookFor(mainId, { original_order_id: delivered });
+  await deliver(alteration);
+
+  const cases = [
+    // Another customer's order, even the main account of a family member's.
+    [otherId, delivered, 409, `Order ${delivered} belongs to a different customer, so it can't be altered for this one.`],
+    [memberId, delivered, 409, `Order ${delivered} belongs to a different customer, so it can't be altered for this one.`],
+    // The customer is checked first, so another customer's open order says so too.
+    [otherId, open, 409, `Order ${open} belongs to a different customer, so it can't be altered for this one.`],
+    // An order that isn't delivered.
+    [mainId, open, 409, `Only delivered orders can be altered. Order ${open} is still booked.`],
+    [mainId, cancelled, 409, `Only delivered orders can be altered. Order ${cancelled} was cancelled.`],
+    // An order that doesn't exist, or isn't an order number.
+    [mainId, 999999999, 404, 'Original order not found.'],
+    [mainId, 'abc', 400, 'Original order must be a positive whole number.'],
+    [mainId, 0, 400, 'Original order must be a positive whole number.'],
+    [mainId, '', 400, 'Original order must be a positive whole number.'],
+  ];
+  const countsBefore = [await ordersOf(mainId), await ordersOf(memberId), await ordersOf(otherId)];
+  for (const [customerId, originalId, status, message] of cases) {
+    const reply = await book(order(customerId, { original_order_id: originalId }));
+    assert.equal(reply.status, status, `${customerId}/${originalId}: ${reply.body.error}`);
+    assert.equal(reply.body.error, message);
+  }
+  assert.deepEqual([await ordersOf(mainId), await ordersOf(memberId), await ordersOf(otherId)], countsBefore);
+
+  // The database enforces the same rules if the API is bypassed.
+  const callProcedure = (customerId, originalId) =>
+    pool.query(
+      `CALL sp_create_order($1::int, 'alteration', $2::int, NULL, '2026-12-20', 0, 'unpaid',
+         '[{"fabric_type":"Lawn","color":"White"}]'::jsonb, $3::jsonb, NULL)`,
+      [customerId, originalId, JSON.stringify([{ garment_type_id: kurta.id, fabric_index: 0 }])],
+    );
+  await assert.rejects(callProcedure(otherId, delivered), { message: cases[0][3] });
+  await assert.rejects(callProcedure(mainId, open), { message: cases[3][3] });
+
+  assert.equal((await savedOrder(await bookFor(mainId, { original_order_id: alteration }))).original_order_id, alteration);
+  // Without an original it is a new order, as before.
+  assert.equal((await savedOrder(await bookFor(mainId, { original_order_id: null }))).order_type, 'new');
 });

@@ -5,7 +5,9 @@
 //   GET  /api/orders/:id   one order with its customer, fabrics, garments,
 //                          alterations and the actions it allows (US-6.4)
 //   POST /api/orders   book a new order with its fabrics, garments and
-//                      design options, in one CALL to sp_create_order (US-6.1)
+//                      design options, in one CALL to sp_create_order (US-6.1);
+//                      with original_order_id it books an alteration of
+//                      that order (US-6.2)
 //
 // The order is for one person: a main account or a family member, who
 // each get their own orders (decision D11). It starts as 'booked'; the
@@ -300,6 +302,26 @@ router.post('/', async (req, res) => {
   const customer = await query('SELECT 1 FROM customer WHERE customer_id = $1', [customerId]);
   if (customer.rowCount === 0) throw notFound('Customer');
 
+  // An alteration names the order it alters: a delivered order of the same
+  // customer. trg_orders_rules enforces this too; it is checked here first
+  // so the reasons read as they do on the order page (actionsFor).
+  const originalId =
+    body.original_order_id === undefined || body.original_order_id === null
+      ? null
+      : id(body.original_order_id, 'Original order');
+  if (originalId !== null) {
+    const { rows: found } = await query('SELECT customer_id, status FROM orders WHERE order_id = $1', [originalId]);
+    const original = found[0];
+    if (!original) throw notFound('Original order');
+    if (original.customer_id !== customerId) {
+      throw new HttpError(409, `Order ${originalId} belongs to a different customer, so it can't be altered for this one.`);
+    }
+    if (original.status !== 'delivered') {
+      const why = original.status === 'cancelled' ? 'was cancelled' : `is still ${original.status}`;
+      throw new HttpError(409, `Only delivered orders can be altered. Order ${originalId} ${why}.`);
+    }
+  }
+
   const orderDate = date(body.order_date, 'Order date', { required: false });
   const deliveryDate = date(body.delivery_date, 'Delivery date');
   // Without an order date the database uses today, and chk_orders_dates
@@ -323,9 +345,11 @@ router.post('/', async (req, res) => {
   // One CALL saves the order, its fabrics, garments and options together,
   // or nothing if any rule is broken (decision D13).
   const { rows } = await query(
-    `CALL sp_create_order($1::int, 'new', NULL, $2::date, $3::date, $4::numeric, $5::varchar, $6::jsonb, $7::jsonb, NULL)`,
+    `CALL sp_create_order($1::int, $2::varchar, $3::int, $4::date, $5::date, $6::numeric, $7::varchar, $8::jsonb, $9::jsonb, NULL)`,
     [
       customerId,
+      originalId === null ? 'new' : 'alteration',
+      originalId,
       orderDate,
       deliveryDate,
       totalPrice,
