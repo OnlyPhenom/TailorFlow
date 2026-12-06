@@ -1025,9 +1025,17 @@ main {
   margin-top: 0.35rem;
 }
 
-/* Cancel order (US-6.7): a red outline button, then a confirmation box. */
+/* Mark as delivered (US-6.8) and Cancel order (US-6.7), then a
+   confirmation box: red for cancelling, the accent colour for delivering. */
 .order-actions {
   margin: 0 0 1.5rem;
+}
+
+.order-actions-note {
+  max-width: 40rem;
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .button-danger-outline {
@@ -1056,6 +1064,11 @@ main {
   background: var(--warn-soft);
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+.confirm-deliver {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .confirm p {

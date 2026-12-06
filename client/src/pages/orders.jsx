@@ -315,11 +315,11 @@ function NothingDue() {
 
 // Everything about one order (US-6.4): the customer, dates, price, payment,
 // status, fabrics, each garment, and the original order or alterations.
-// The API also says which actions the order allows (`actions`); the buttons
-// for them come with their stories (deliver US-6.8, dates and price
-// US-6.9), shown only when allowed. Change payment (US-6.6) is next to the
-// payment, Cancel order (US-6.7) below the details, and New alteration
-// (US-6.2) in the Alterations section.
+// The API also says which actions the order allows (`actions`); each button
+// is shown only when allowed (dates and price come with US-6.9). Change
+// payment (US-6.6) is next to the payment, Mark as delivered (US-6.8) and
+// Cancel order (US-6.7) below the details, and New alteration (US-6.2) in
+// the Alterations section.
 export function OrderPage() {
   const { id } = useParams();
   const { data, error, reload } = useApi(`/orders/${encodeURIComponent(id)}`);
@@ -406,10 +406,10 @@ export function OrderPage() {
           </dd>
         </div>
       </dl>
-      <CancelOrder
+      <OrderActions
         order={data}
-        onCancelled={() => {
-          setNotice(`Order ${data.order_id} cancelled.`);
+        onDone={(message) => {
+          setNotice(message);
           reload();
         }}
       />
@@ -424,41 +424,88 @@ export function OrderPage() {
 // for a delivered or cancelled order. The new payment is saved straight
 // away, and the order is loaded again so what follows from it (such as
 // whether it can be delivered) is up to date.
-// Cancels a booked order (US-6.7), after asking first. Shown only while the
-// API's actions.cancel allows it; once cutting has started, the API refuses
-// with "Order N can't be cancelled because cutting has already started.",
-// which is shown if the page was out of date.
-function CancelOrder({ order, onCancelled }) {
-  const [asking, setAsking] = useState(false);
+// What can be done to the whole order, each after asking first: Mark as
+// delivered (US-6.8) once it's ready and paid, and Cancel order (US-6.7)
+// while it's booked. Each is shown only while the API's actions allow it.
+// While an open order can't be delivered yet, the API's reason says what's
+// missing. If the page was out of date, the API's refusal is shown.
+const ORDER_ACTIONS = {
+  deliver: {
+    button: 'Mark as delivered',
+    buttonClass: 'button',
+    status: 'delivered',
+    question: (order) => `Deliver order ${order.order_id}?`,
+    detail: (order) =>
+      `${
+        order.garments.length === 1
+          ? 'Its garment is handed over'
+          : `All ${order.garments.length} garments are handed over together`
+      }, and the order can no longer be changed.`,
+    yes: 'Yes, mark delivered',
+    yesClass: 'button',
+    no: 'Not yet',
+    busy: 'Saving…',
+    done: (order) => `Order ${order.order_id} delivered.`,
+  },
+  cancel: {
+    button: 'Cancel order',
+    buttonClass: 'button button-secondary button-danger-outline',
+    status: 'cancelled',
+    question: (order) => `Cancel order ${order.order_id}?`,
+    detail: () => 'A cancelled order can no longer be changed.',
+    yes: 'Yes, cancel order',
+    yesClass: 'button button-danger',
+    no: 'Keep order',
+    busy: 'Cancelling…',
+    done: (order) => `Order ${order.order_id} cancelled.`,
+  },
+};
+
+function OrderActions({ order, onDone }) {
+  // The action being asked about: 'deliver', 'cancel' or null.
+  const [asking, setAsking] = useState(null);
   const [error, setError] = useState(null);
   // While saving, both buttons are disabled, so a second click sends nothing.
   const [saving, setSaving] = useState(false);
 
-  if (!order.actions?.cancel?.allowed) return null;
-  if (!asking) {
+  const open = order.status !== 'delivered' && order.status !== 'cancelled';
+  const offered = Object.keys(ORDER_ACTIONS).filter((name) => order.actions?.[name]?.allowed);
+  const notYet = open && order.actions?.deliver && !order.actions.deliver.allowed ? order.actions.deliver.reason : null;
+
+  if (!asking || !offered.includes(asking)) {
+    if (offered.length === 0 && !notYet) return null;
     return (
       <div className="order-actions">
-        <button
-          type="button"
-          className="button button-secondary button-danger-outline"
-          onClick={() => {
-            setError(null);
-            setAsking(true);
-          }}
-        >
-          Cancel order
-        </button>
+        {notYet && <p className="order-actions-note">{notYet}</p>}
+        {offered.length > 0 && (
+          <div className="form-actions">
+            {offered.map((name) => (
+              <button
+                key={name}
+                type="button"
+                className={ORDER_ACTIONS[name].buttonClass}
+                onClick={() => {
+                  setError(null);
+                  setAsking(name);
+                }}
+              >
+                {ORDER_ACTIONS[name].button}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
 
+  const action = ORDER_ACTIONS[asking];
   async function confirm() {
     setSaving(true);
     setError(null);
     try {
-      await api(`/orders/${order.order_id}`, { method: 'PATCH', body: { status: 'cancelled' } });
-      setAsking(false);
-      onCancelled();
+      await api(`/orders/${order.order_id}`, { method: 'PATCH', body: { status: action.status } });
+      setAsking(null);
+      onDone(action.done(order));
     } catch (failure) {
       setError(failure);
     } finally {
@@ -467,16 +514,16 @@ function CancelOrder({ order, onCancelled }) {
   }
 
   return (
-    <div className="confirm" role="group" aria-labelledby="cancel-question">
-      <p id="cancel-question">
-        <strong>Cancel order {order.order_id}?</strong> A cancelled order can no longer be changed.
+    <div className={`confirm confirm-${asking}`} role="group" aria-labelledby="order-action-question">
+      <p id="order-action-question">
+        <strong>{action.question(order)}</strong> {action.detail(order)}
       </p>
       <div className="form-actions">
-        <button type="button" className="button button-danger" disabled={saving} onClick={confirm}>
-          {saving ? 'Cancelling…' : 'Yes, cancel order'}
+        <button type="button" className={action.yesClass} disabled={saving} onClick={confirm}>
+          {saving ? action.busy : action.yes}
         </button>
-        <button type="button" className="button button-secondary" disabled={saving} onClick={() => setAsking(false)}>
-          Keep order
+        <button type="button" className="button button-secondary" disabled={saving} onClick={() => setAsking(null)}>
+          {action.no}
         </button>
       </div>
       {error && <ErrorMessage error={error} />}
