@@ -206,17 +206,20 @@ const refused = (reason) => ({ allowed: false, reason });
 // what the database will accept; the database still checks each change.
 // The buttons come with their stories: payment US-6.6, cancel US-6.7,
 // deliver US-6.8, dates and price US-6.9, alteration US-6.2, and
-// assign_workers (trg_garment_rules) US-7.1.
+// assign_workers US-7.1 and change_garment_status US-7.2 (both
+// trg_garment_rules).
 function actionsFor(order, garments) {
   const n = order.order_id;
   if (order.status === 'delivered' || order.status === 'cancelled') {
     const locked = refused(`Order ${n} is ${order.status}, so it can no longer be changed.`);
+    const garmentsLocked = refused(`Order ${n} is ${order.status}, so its garments can no longer be changed.`);
     return {
       change_payment: locked,
       edit: locked,
       cancel: locked,
       deliver: locked,
-      assign_workers: refused(`Order ${n} is ${order.status}, so its garments can no longer be changed.`),
+      assign_workers: garmentsLocked,
+      change_garment_status: garmentsLocked,
       new_alteration:
         order.status === 'delivered'
           ? allowed
@@ -241,6 +244,7 @@ function actionsFor(order, garments) {
         : refused(`Order ${n} can't be cancelled because cutting has already started.`),
     deliver: missing.length === 0 ? allowed : refused(`Order ${n} can't be delivered yet: ${missing.join(', and ')}.`),
     assign_workers: allowed,
+    change_garment_status: allowed,
     new_alteration: refused(`Only delivered orders can be altered. Order ${n} is still ${order.status}.`),
   };
 }

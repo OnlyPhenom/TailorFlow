@@ -1078,6 +1078,17 @@ main {
   white-space: normal;
 }
 
+.garment-note {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.status-form {
+  max-width: 20rem;
+}
+
 .assign-form .field {
   margin-bottom: 0;
 }
