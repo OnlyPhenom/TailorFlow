@@ -4,6 +4,8 @@
 //                          by order number, phone or name (US-6.3)
 //   GET  /api/orders/upcoming  open orders due in the next 7 days, and
 //                          overdue ones, from vw_upcoming_orders (US-6.5)
+//   GET  /api/orders/summary  how many open orders are due today, due this
+//                          week, overdue, and ready for pickup (US-8.1)
 //   GET  /api/orders/:id   one order with its customer, fabrics, garments,
 //                          alterations and the actions it allows (US-6.4)
 //   POST /api/orders   book a new order with its fabrics, garments and
@@ -266,6 +268,22 @@ function removalOf(order, garment, count) {
   if (count === 1) return refused(`An order needs at least one garment. Cancel order ${n} instead.`);
   return allowed;
 }
+
+// The Home screen's counts, each the number of orders the order list shows
+// with the same filter: open orders due today (due=today), due today or in
+// the next 7 days (due=week), overdue (due=overdue), and ready for pickup
+// (status=ready). Declared before /:id, so "summary" isn't read as an id.
+router.get('/summary', async (req, res) => {
+  const { rows } = await query(
+    `SELECT count(*) FILTER (WHERE delivery_date = CURRENT_DATE)::int                          AS due_today,
+            count(*) FILTER (WHERE delivery_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 7)::int AS due_this_week,
+            count(*) FILTER (WHERE delivery_date < CURRENT_DATE)::int                           AS overdue,
+            count(*) FILTER (WHERE status = 'ready')::int                                      AS ready
+     FROM   orders
+     WHERE  status NOT IN ('delivered', 'cancelled')`,
+  );
+  res.json(rows[0]);
+});
 
 // Open orders due in the next 7 days, overdue ones included, soonest first.
 // vw_upcoming_orders leaves out delivered and cancelled orders, gives a
