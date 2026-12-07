@@ -3,6 +3,8 @@
 //   PATCH /api/garments/:id  assign the garment to a worker, or give it to
 //                            another one (US-7.1); or change its status
 //                            (US-7.2)
+//   DELETE /api/garments/:id remove a garment that hasn't been started
+//                            (US-7.3)
 //
 // trg_garment_rules checks the rest: a worker marked unavailable can't be
 // given new work, work can't start without a worker, and the garments of
@@ -12,7 +14,7 @@
 
 import { Router } from 'express';
 
-import { query } from '../db.js';
+import { query, withTransaction } from '../db.js';
 import { badRequest, GARMENT_STATUSES, id, notFound } from '../validate.js';
 
 const router = Router();
@@ -63,6 +65,43 @@ router.patch('/:id', async (req, res) => {
   if (rows.length === 0) throw notFound('Garment');
   const { name, role } = worker.rows[0];
   res.json({ ...rows[0], worker_id: workerId, worker_name: name, worker_role: role });
+});
+
+// trg_garment_delete_rules refuses a garment whose work has started, the
+// order's last garment ("Cancel order N instead."), and the garments of a
+// delivered or cancelled order (all 409). Its options go with it (ON
+// DELETE CASCADE), and so does its fabric if no other garment is made from
+// it, since every fabric must be used by a garment (trg_fabric_has_garment,
+// checked when the transaction commits). trg_garment_sync_order then
+// recounts the order's garments and moves its status: removing the only
+// garment not yet started can make the order ready. The price is kept.
+router.delete('/:id', async (req, res) => {
+  const garmentId = id(req.params.id, 'Garment id');
+  const reply = await withTransaction(async (client) => {
+    const removed = await client.query(
+      `DELETE FROM garment g USING fabric f
+       WHERE  g.garment_id = $1 AND f.fabric_id = g.fabric_id
+       RETURNING g.garment_id, g.fabric_id, f.order_id`,
+      [garmentId],
+    );
+    if (removed.rows.length === 0) throw notFound('Garment');
+    const { fabric_id: fabricId, order_id: orderId } = removed.rows[0];
+    const fabric = await client.query(
+      `DELETE FROM fabric
+       WHERE  fabric_id = $1 AND NOT EXISTS (SELECT 1 FROM garment WHERE fabric_id = $1)
+       RETURNING fabric_id`,
+      [fabricId],
+    );
+    const order = await client.query('SELECT status, number_of_garments FROM orders WHERE order_id = $1', [orderId]);
+    return {
+      garment_id: garmentId,
+      order_id: orderId,
+      order_status: order.rows[0].status,
+      number_of_garments: order.rows[0].number_of_garments,
+      fabric_removed: fabric.rows.length > 0,
+    };
+  });
+  res.json(reply);
 });
 
 export default router;

@@ -207,7 +207,8 @@ const refused = (reason) => ({ allowed: false, reason });
 // The buttons come with their stories: payment US-6.6, cancel US-6.7,
 // deliver US-6.8, dates and price US-6.9, alteration US-6.2, and
 // assign_workers US-7.1 and change_garment_status US-7.2 (both
-// trg_garment_rules).
+// trg_garment_rules), and remove_garments US-7.3 (trg_garment_delete_rules,
+// with each garment's own answer in removalOf).
 function actionsFor(order, garments) {
   const n = order.order_id;
   if (order.status === 'delivered' || order.status === 'cancelled') {
@@ -220,6 +221,7 @@ function actionsFor(order, garments) {
       deliver: locked,
       assign_workers: garmentsLocked,
       change_garment_status: garmentsLocked,
+      remove_garments: refused(`Order ${n} is ${order.status}, so its garments can no longer be removed.`),
       new_alteration:
         order.status === 'delivered'
           ? allowed
@@ -245,8 +247,24 @@ function actionsFor(order, garments) {
     deliver: missing.length === 0 ? allowed : refused(`Order ${n} can't be delivered yet: ${missing.join(', and ')}.`),
     assign_workers: allowed,
     change_garment_status: allowed,
+    remove_garments: allowed,
     new_alteration: refused(`Only delivered orders can be altered. Order ${n} is still ${order.status}.`),
   };
+}
+
+// Whether one garment can be removed now (US-7.3), with the same rules as
+// trg_garment_delete_rules: the order is open, work on the garment hasn't
+// started, and it isn't the order's last garment.
+function removalOf(order, garment, count) {
+  const n = order.order_id;
+  if (order.status === 'delivered' || order.status === 'cancelled') {
+    return refused(`Order ${n} is ${order.status}, so its garments can no longer be removed.`);
+  }
+  if (garment.status !== 'not_started') {
+    return refused(`Garment ${garment.garment_id} can't be removed because work on it has already started.`);
+  }
+  if (count === 1) return refused(`An order needs at least one garment. Cancel order ${n} instead.`);
+  return allowed;
 }
 
 // Open orders due in the next 7 days, overdue ones included, soonest first.
@@ -310,7 +328,10 @@ router.get('/:id', async (req, res) => {
   res.json({
     ...order,
     fabrics: fabrics.rows,
-    garments: garments.rows,
+    garments: garments.rows.map((garment) => ({
+      ...garment,
+      remove: removalOf(order, garment, garments.rows.length),
+    })),
     alterations: alterations.rows,
     actions: actionsFor(order, garments.rows),
   });
