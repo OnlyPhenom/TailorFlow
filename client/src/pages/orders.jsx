@@ -414,7 +414,14 @@ export function OrderPage() {
         }}
       />
       <OrderFabrics fabrics={data.fabrics} garments={data.garments} />
-      <OrderGarments garments={data.garments} />
+      <OrderGarments
+        garments={data.garments}
+        canAssign={Boolean(data.actions?.assign_workers?.allowed)}
+        onAssigned={(message) => {
+          setNotice(message);
+          reload();
+        }}
+      />
       <Alterations order={data} />
     </>
   );
@@ -777,7 +784,10 @@ function OrderFabrics({ fabrics, garments }) {
   );
 }
 
-function OrderGarments({ garments }) {
+// Each garment of the order. While the order is open (the API's
+// actions.assign_workers), each garment can be given to a worker, or to
+// another one (US-7.1).
+function OrderGarments({ garments, canAssign = false, onAssigned }) {
   return (
     <OrderSection id="order-garments" title={`Garments (${garments.length})`}>
       <ul className="results" aria-labelledby="order-garments">
@@ -811,6 +821,7 @@ function OrderGarments({ garments }) {
                   ) : (
                     'Not assigned yet'
                   )}
+                  {canAssign && <AssignWorker garment={garment} number={index + 1} onAssigned={onAssigned} />}
                 </dd>
               </div>
               {garment.notes && (
@@ -824,6 +835,130 @@ function OrderGarments({ garments }) {
         ))}
       </ul>
     </OrderSection>
+  );
+}
+
+// Gives a garment to a worker (US-7.1). The list offers only available
+// workers, each with their role, loaded when it opens. A garment has one
+// worker, so saving replaces the one it had; saving the same worker, or
+// Cancel, sends nothing.
+function AssignWorker({ garment, number, onAssigned }) {
+  const [open, setOpen] = useState(false);
+  const label = garment.worker_id ? 'Change worker' : 'Assign worker';
+  if (!open) {
+    return (
+      <span className="assign-worker">
+        <button type="button" className="button button-small button-secondary" onClick={() => setOpen(true)}>
+          {label}
+        </button>
+      </span>
+    );
+  }
+  return (
+    <WorkerChoice
+      garment={garment}
+      number={number}
+      onClose={() => setOpen(false)}
+      onAssigned={(message) => {
+        setOpen(false);
+        onAssigned(message);
+      }}
+    />
+  );
+}
+
+function WorkerChoice({ garment, number, onClose, onAssigned }) {
+  const workers = useApi('/workers?available=true');
+  const [choice, setChoice] = useState('');
+  const [problem, setProblem] = useState(null);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  // Set straight away, so pressing Enter twice can't send a second request.
+  const busy = useRef(false);
+  const id = `assign-${garment.garment_id}`;
+
+  // Start at the garment's worker once the list is in, if they're on it.
+  const loaded = workers.data;
+  useEffect(() => {
+    if (loaded?.some((worker) => worker.worker_id === garment.worker_id)) setChoice(String(garment.worker_id));
+  }, [loaded, garment.worker_id]);
+
+  if (workers.error) return <ErrorMessage error={workers.error} onRetry={workers.reload} />;
+  if (!loaded) return <Loading />;
+  if (loaded.length === 0) {
+    return (
+      <div className="assign-form">
+        <p className="order-actions-note">
+          No workers are available right now. A worker can be marked available on their page in{' '}
+          <Link to="/workers">Workers</Link>.
+        </p>
+        <button type="button" className="button button-small button-secondary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    );
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy.current) return;
+    if (!choice) {
+      setProblem('Choose a worker.');
+      return;
+    }
+    setProblem(null);
+    if (Number(choice) === garment.worker_id) {
+      onClose();
+      return;
+    }
+    busy.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api(`/garments/${garment.garment_id}`, { method: 'PATCH', body: { worker_id: Number(choice) } });
+      onAssigned(`Garment ${number} given to ${saved.worker_name} (${roleLabel(saved.worker_role)}).`);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="assign-form" onSubmit={save} noValidate>
+      <div className={problem ? 'field field-invalid' : 'field'}>
+        <label htmlFor={id}>Worker for garment {number}</label>
+        <select
+          id={id}
+          value={choice}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? `${id}-error` : undefined}
+          onChange={(event) => setChoice(event.target.value)}
+        >
+          <option value="">Choose a worker</option>
+          {loaded.map((worker) => (
+            <option key={worker.worker_id} value={worker.worker_id}>
+              {worker.name} ({roleLabel(worker.role)})
+            </option>
+          ))}
+        </select>
+        {problem && (
+          <p className="field-error" id={`${id}-error`}>
+            {problem}
+          </p>
+        )}
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="button button-small" disabled={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+        <button type="button" className="button button-small button-secondary" disabled={saving} onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      {error && <ErrorMessage error={error} />}
+    </form>
   );
 }
 

@@ -1066,6 +1066,22 @@ main {
   overflow-wrap: anywhere;
 }
 
+.assign-worker {
+  display: block;
+  margin-top: 0.35rem;
+}
+
+.assign-form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  white-space: normal;
+}
+
+.assign-form .field {
+  margin-bottom: 0;
+}
+
 .order-edit {
   max-width: 40rem;
   margin: 0 0 1.5rem;
