@@ -215,7 +215,7 @@ function OrderList({ rows, filtering }) {
   );
 }
 
-function OrderRow({ order }) {
+export function OrderRow({ order }) {
   const when = dueIn(order);
   return (
     <li className={order.overdue ? 'result order-row order-overdue' : 'result order-row'}>

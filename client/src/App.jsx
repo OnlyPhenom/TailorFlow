@@ -13,7 +13,8 @@ import {
 import { AddGarmentTypePage, EditGarmentTypePage, GarmentTypePage, GarmentTypesPage } from './pages/garment-types.jsx';
 import { MeasurementHistoryPage, RecordMeasurementsPage } from './pages/measurements.jsx';
 import { NewOrderPage, OrderPage, OrdersPage, UpcomingPage } from './pages/orders.jsx';
-import { HomePage, NotFoundPage } from './pages/pages.jsx';
+import { HomePage } from './pages/home.jsx';
+import { NotFoundPage } from './pages/pages.jsx';
 import { AddWorkerPage, EditWorkerPage, WorkerPage, WorkersPage } from './pages/workers.jsx';
 
 export function App() {

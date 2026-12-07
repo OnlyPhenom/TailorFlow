@@ -1,7 +1,5 @@
-// The pages of areas that aren't built yet, and Page not found. Each area's
-// screens are built in its own story and move to their own file
-// (customers.jsx in Epic 2, garment-types.jsx in Epic 3, workers.jsx in Epic 5,
-// orders.jsx in Epics 6 and 7); until then the page says so.
+// Page not found. Each area's screens have their own file (customers.jsx,
+// garment-types.jsx, workers.jsx, orders.jsx, and home.jsx for Home).
 
 import { Link } from 'react-router';
 
@@ -13,20 +11,6 @@ function Page({ title, children }) {
       <h1>{title}</h1>
       {children}
     </>
-  );
-}
-
-function NotBuiltYet() {
-  return (
-    <EmptyState title="Nothing here yet">This part of TailorFlow is still being built.</EmptyState>
-  );
-}
-
-export function HomePage() {
-  return (
-    <Page title="Home">
-      <NotBuiltYet />
-    </Page>
   );
 }
 
