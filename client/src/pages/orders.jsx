@@ -416,8 +416,10 @@ export function OrderPage() {
       <OrderFabrics fabrics={data.fabrics} garments={data.garments} />
       <OrderGarments
         garments={data.garments}
+        orderStatus={data.status}
         canAssign={Boolean(data.actions?.assign_workers?.allowed)}
-        onAssigned={(message) => {
+        canChangeStatus={Boolean(data.actions?.change_garment_status?.allowed)}
+        onChanged={(message) => {
           setNotice(message);
           reload();
         }}
@@ -784,57 +786,158 @@ function OrderFabrics({ fabrics, garments }) {
   );
 }
 
-// Each garment of the order. While the order is open (the API's
-// actions.assign_workers), each garment can be given to a worker, or to
-// another one (US-7.1).
-function OrderGarments({ garments, canAssign = false, onAssigned }) {
+// Each garment of the order. While the order is open (the API's actions),
+// each garment can be given to a worker, or to another one (US-7.1), and
+// once it has a worker its status can be changed (US-7.2).
+function OrderGarments({ garments, orderStatus, canAssign = false, canChangeStatus = false, onChanged }) {
   return (
     <OrderSection id="order-garments" title={`Garments (${garments.length})`}>
       <ul className="results" aria-labelledby="order-garments">
         {garments.map((garment, index) => (
-          <li key={garment.garment_id} className="result order-garment">
-            <div className="result-main">
-              <span className="result-name">
-                Garment {index + 1}: {garment.type_name}
-              </span>
-              <span className="badge">{GARMENT_STATUS[garment.status] ?? garment.status}</span>
-            </div>
-            <dl className="order-garment-details">
-              <div>
-                <dt>Fabric</dt>
-                <dd>
-                  {garment.fabric_type}, {garment.color}
-                </dd>
-              </div>
-              <div>
-                <dt>Design options</dt>
-                <dd>{garment.options || 'None'}</dd>
-              </div>
-              <div>
-                <dt>Worker</dt>
-                <dd>
-                  {garment.worker_id ? (
-                    <>
-                      <Link to={`/workers/${garment.worker_id}`}>{garment.worker_name}</Link> (
-                      {roleLabel(garment.worker_role)})
-                    </>
-                  ) : (
-                    'Not assigned yet'
-                  )}
-                  {canAssign && <AssignWorker garment={garment} number={index + 1} onAssigned={onAssigned} />}
-                </dd>
-              </div>
-              {garment.notes && (
-                <div>
-                  <dt>Notes</dt>
-                  <dd>{garment.notes}</dd>
-                </div>
-              )}
-            </dl>
-          </li>
+          <OrderGarment
+            key={garment.garment_id}
+            garment={garment}
+            number={index + 1}
+            orderStatus={orderStatus}
+            canAssign={canAssign}
+            canChangeStatus={canChangeStatus}
+            onChanged={onChanged}
+          />
         ))}
       </ul>
     </OrderSection>
+  );
+}
+
+function OrderGarment({ garment, number, orderStatus, canAssign, canChangeStatus, onChanged }) {
+  const [changing, setChanging] = useState(false);
+  // Work can't start without a worker, so until it has one there is
+  // nothing to change the status to.
+  const statusOffered = canChangeStatus && Boolean(garment.worker_id);
+  return (
+    <li className="result order-garment">
+      <div className="result-main">
+        <span className="result-name">
+          Garment {number}: {garment.type_name}
+        </span>
+        <span className="badge">{GARMENT_STATUS[garment.status] ?? garment.status}</span>
+        {statusOffered && !changing && (
+          <button type="button" className="button button-small button-secondary" onClick={() => setChanging(true)}>
+            Change status
+          </button>
+        )}
+      </div>
+      {statusOffered && changing && (
+        <StatusChoice
+          garment={garment}
+          number={number}
+          orderStatus={orderStatus}
+          onClose={() => setChanging(false)}
+          onSaved={(message) => {
+            setChanging(false);
+            onChanged(message);
+          }}
+        />
+      )}
+      <dl className="order-garment-details">
+        <div>
+          <dt>Fabric</dt>
+          <dd>
+            {garment.fabric_type}, {garment.color}
+          </dd>
+        </div>
+        <div>
+          <dt>Design options</dt>
+          <dd>{garment.options || 'None'}</dd>
+        </div>
+        <div>
+          <dt>Worker</dt>
+          <dd>
+            {garment.worker_id ? (
+              <>
+                <Link to={`/workers/${garment.worker_id}`}>{garment.worker_name}</Link> (
+                {roleLabel(garment.worker_role)})
+              </>
+            ) : (
+              'Not assigned yet'
+            )}
+            {canChangeStatus && !garment.worker_id && (
+              <span className="garment-note">Assign a worker before work starts.</span>
+            )}
+            {canAssign && <AssignWorker garment={garment} number={number} onAssigned={onChanged} />}
+          </dd>
+        </div>
+        {garment.notes && (
+          <div>
+            <dt>Notes</dt>
+            <dd>{garment.notes}</dd>
+          </div>
+        )}
+      </dl>
+    </li>
+  );
+}
+
+// Changes a garment's status (US-7.2): any of the four, so a mistake can
+// be put right. The order's status follows its garments (the database's
+// trg_garment_sync_order), and the notice says when it moves, such as to
+// Ready once every garment is completed. Saving the same status, or
+// Cancel, sends nothing.
+function StatusChoice({ garment, number, orderStatus, onClose, onSaved }) {
+  const [choice, setChoice] = useState(garment.status);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  // Set straight away, so pressing Enter twice can't send a second request.
+  const busy = useRef(false);
+  const id = `status-${garment.garment_id}`;
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy.current) return;
+    if (choice === garment.status) {
+      onClose();
+      return;
+    }
+    busy.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api(`/garments/${garment.garment_id}`, { method: 'PATCH', body: { status: choice } });
+      let message = `Garment ${number} is now ${GARMENT_STATUS[saved.status]}.`;
+      if (saved.order_status !== orderStatus) {
+        message += ` Order ${saved.order_id} is now ${ORDER_STATUS[saved.order_status]}.`;
+      }
+      onSaved(message);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="assign-form status-form" onSubmit={save} noValidate>
+      <div className="field">
+        <label htmlFor={id}>Status of garment {number}</label>
+        <select id={id} value={choice} onChange={(event) => setChoice(event.target.value)}>
+          {Object.entries(GARMENT_STATUS).map(([value, text]) => (
+            <option key={value} value={value}>
+              {text}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="form-actions">
+        <button type="submit" className="button button-small" disabled={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+        <button type="button" className="button button-small button-secondary" disabled={saving} onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+      {error && <ErrorMessage error={error} />}
+    </form>
   );
 }
 
