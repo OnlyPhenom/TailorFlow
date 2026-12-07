@@ -58,4 +58,4 @@ Each screen below gives its purpose, what the tailor can do there, how they get 
 
 The connection banner, on every screen, calls `GET /api/health` (Read; query 1 in `sql-queries.md`).
 
-The placeholders are replaced, area by area, by the stories in brackets, and each one updates its row here.
+Report section 7 (`docs/report.md`) is written from this file and `sql-queries.md`; a story that changes a screen or a query updates it too.

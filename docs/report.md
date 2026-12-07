@@ -631,7 +631,1027 @@ Between them, the orders cover every status, an alteration, a cancelled order, a
 
 ## 7. Screens and SQL queries
 
-*To be written in US-9.6, from `docs/screens.md` and `docs/sql-queries.md`: every screen, every SQL query with its purpose, and the CRUD operations of each screen.*
+This section goes through every screen of TailorFlow: its purpose, what the tailor can do there, how they get there and leave, the CRUD operations it performs, and every SQL query behind it. It is built from `docs/screens.md` and `docs/sql-queries.md`, which each story kept up to date, and the SQL below is copied from the API code (`server/src`).
+
+### 7.1 How a screen reaches the database
+
+The screens never send SQL. A screen calls the API (for example `GET /api/orders/12`), and the API runs the SQL through a `pg` connection pool and returns JSON (section 6). So each query below is listed with the API call that runs it.
+
+- **Parameters only.** Every value reaches PostgreSQL as a parameter (`$1, $2, …`), never pasted into the SQL text. This rules out SQL injection, and `server/test/sql-parameters.test.js` checks it on every run.
+- **The database has the last word.** The API checks input first so it can show a message next to the right field, but the constraints and triggers of section 5 enforce every rule again. When one refuses a change, its message (for example "Order 5 can't be cancelled because cutting has already started.") is shown on screen as it is.
+- **All or nothing.** An action that saves several rows runs them in one transaction (query 2) or in one stored procedure call (queries 43 and 49), so it is saved whole or not at all.
+- **Numbering.** Queries are numbered 1 to 69 as in `docs/sql-queries.md`. A query used by more than one screen is shown in full the first time and referred to by its number after that.
+
+Two queries are not tied to one screen:
+
+**Query 1** (Read; `GET /api/health`): the connection check, on every screen. When the app opens it calls `GET /api/health`; if the API or the database can't be reached, a banner says so with **Try again**.
+
+```sql
+SELECT current_database() AS database, CURRENT_DATE AS today
+```
+
+Confirms the API can reach PostgreSQL, and shows which database it uses and the database server's date.
+
+**Query 2** (transaction control; `withTransaction()` in `db.js`): for actions that save several rows, which are adding or editing a garment type and removing a garment.
+
+```sql
+BEGIN;
+-- the statements of one action
+COMMIT;   -- or ROLLBACK; if any of them fails
+```
+
+Saves all the rows of one action together or none of them.
+
+### 7.2 CRUD by screen
+
+| Section | Screen | Address | Create | Read | Update | Delete | Queries |
+| --- | --- | --- | :-: | :-: | :-: | :-: | --- |
+| 7.3 | Home | `/` |  | ✓ |  |  | 69, 56 |
+| 7.4 | Customers | `/customers` |  | ✓ |  |  | 8, 9 |
+| 7.5 | Register customer | `/customers/new` | ✓ | ✓ |  |  | 3, 4 |
+| 7.6 | Add a family member | `/customers/new?main=<id>` | ✓ | ✓ |  |  | 7, 5, 6 |
+| 7.7 | Customer profile | `/customers/<id>` |  | ✓ |  |  | 7, 10, 11, 12 |
+| 7.8 | Edit customer | `/customers/<id>/edit` |  | ✓ | ✓ |  | 7, 13, 15, 3, 14 |
+| 7.9 | Garment types | `/garment-types` |  | ✓ |  |  | 16 |
+| 7.10 | Add a garment type | `/garment-types/new` | ✓ | ✓ |  |  | 17, 18, 19, 20 |
+| 7.11 | Garment type | `/garment-types/<id>` |  | ✓ |  |  | 21, 22, 23 |
+| 7.12 | Edit a garment type | `/garment-types/<id>/edit` | ✓ | ✓ | ✓ | ✓ | 21, 22, 23, 28, 17, 29, 30, 31, 32, 33, 34, 35, 36, 19, 20, 37 |
+| 7.13 | Record and update measurements | `/customers/<id>/measurements/new` | ✓ | ✓ |  |  | 7, 12, 16, 21, 22, 23, 41, 42, 43 |
+| 7.14 | Measurement history | `/customers/<id>/measurements/<measurement id>` |  | ✓ |  |  | 44, 45, 46 |
+| 7.15 | Workers | `/workers` |  | ✓ |  |  | 24 |
+| 7.16 | Add a worker | `/workers/new` | ✓ | ✓ |  |  | 25, 26 |
+| 7.17 | Worker | `/workers/<id>` |  | ✓ |  |  | 27, 38 |
+| 7.18 | Edit a worker | `/workers/<id>/edit` |  | ✓ | ✓ |  | 27, 38, 39, 25, 40 |
+| 7.19 | Orders | `/orders` |  | ✓ |  |  | 50 |
+| 7.20 | Upcoming deliveries | `/orders/upcoming` |  | ✓ |  |  | 56 |
+| 7.21 | Order | `/orders/<id>` |  | ✓ | ✓ | ✓ | 51, 52, 53, 54, 57, 61, 58, 59, 60, 24, 62, 63, 64, 65, 66, 67, 68 |
+| 7.22 | New order: choose the customer | `/orders/new` |  | ✓ |  |  | 8, 9 |
+| 7.23 | New order | `/orders/new?customer=<id>` | ✓ | ✓ |  |  | 7, 10, 11, 12, 16, 21, 22, 23, 47, 48, 49 |
+| 7.24 | New alteration | `/orders/new?customer=<id>&original=<order id>` | ✓ | ✓ |  |  | 7, 10, 11, 12, 51, 52, 53, 54, 16, 21, 22, 23, 47, 55, 48, 49 |
+| 7.25 | Page not found | any other address |  |  |  |  | none |
+
+Every screen also runs query 1 through the connection banner. Each screen's CRUD is that of its queries: a screen that only reads has Read alone.
+
+### 7.3 Home (`/`)
+
+**Purpose.** The start page. It shows what needs attention today and nothing more, since the research found that the home pages of existing apps are cluttered with analytics.
+
+**What the tailor can do.**
+
+- Four counts of open orders: **Due today**, **Due this week** (today and the next 7 days), **Overdue** and **Ready for pickup**. Each is a tile that opens the order list with the same filter, so the list shows exactly that many orders. The Overdue tile is red with a red edge when there are any.
+- **Upcoming deliveries**: the next 5 open orders that are due in the next 7 days or overdue, soonest first, with **See all**.
+- Quick actions: **Find customer**, **+ New customer** and **+ New order**.
+
+**Getting there and leaving.** Opens first, and from **Home** in the menu. A tile opens Orders with its filter, **See all** opens Upcoming deliveries, an order number opens the order, and the quick actions open Customers, Register customer and New order.
+
+**CRUD.** Read.
+
+**SQL.** Query 69 counts in one pass over the open orders. Query 56 is also the Upcoming deliveries screen; Home shows its first 5 rows.
+
+- **Query 69** (Read; `GET /api/orders/summary`). How many open orders are due today, due today or in the next 7 days, overdue, and ready for pickup, in one pass over the orders. Each count uses the same condition as the order list filter its tile opens (query 50 with `due=today`, `due=week`, `due=overdue` and `status=ready`), so the number on the tile is the number of orders the list shows. Delivered and cancelled orders count nowhere.
+
+  ```sql
+  SELECT count(*) FILTER (WHERE delivery_date = CURRENT_DATE)::int                          AS due_today,
+         count(*) FILTER (WHERE delivery_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 7)::int AS due_this_week,
+         count(*) FILTER (WHERE delivery_date < CURRENT_DATE)::int                           AS overdue,
+         count(*) FILTER (WHERE status = 'ready')::int                                      AS ready
+  FROM   orders
+  WHERE  status NOT IN ('delivered', 'cancelled')
+  ```
+
+- **Query 56** (Read; `GET /api/orders/upcoming`). Open orders due in the next 7 days, and overdue ones, soonest first. The view leaves out delivered and cancelled orders, gives a family member's order the family's phone and counts the days left; an order is overdue when its days left are below 0. The join adds the main account's name, so a family member is shown as on Orders.
+
+  ```sql
+  SELECT u.order_id, u.order_type, u.customer_id, u.customer_name, u.phone, c.main_account_id,
+         m.name AS main_account_name, u.order_date, u.delivery_date, u.days_left,
+         u.days_left < 0 AS overdue, u.number_of_garments, u.total_price, u.status, u.payment_status
+  FROM   vw_upcoming_orders u
+  JOIN   customer c      ON c.customer_id = u.customer_id
+  LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+  ORDER  BY u.delivery_date, u.order_id
+  ```
+
+### 7.4 Customers (`/customers`)
+
+**Purpose.** Finds a customer quickly by phone number or name, the two things a customer gives at the counter.
+
+**What the tailor can do.**
+
+- One search box, "Phone number or name". Digits (spaces and dashes allowed) search phone numbers by any part; anything else searches names by any part, ignoring capitals. The search is kept in the address (`/customers?q=0321`), so Back returns to the same results.
+- Each result shows the name, the phone and the number of orders. A main account lists its family members under it; a family member found by name says whose family they belong to.
+- An empty search lists every customer. With no match: "No customer found" and **+ Register new customer**, filled in with what was typed.
+
+**Getting there and leaving.** **Customers** in the menu, or **Find customer** on Home. A name opens the profile; **+ Register customer** opens Register customer.
+
+**CRUD.** Read.
+
+**SQL.** The API picks one of the two: query 8 for digits (or an empty search), query 9 for a name.
+
+- **Query 8** (Read; `GET /api/customers?q=`). Phone search (any part of the number) and the empty search (`$1` is empty, so every main account matches). Each main account comes with its family members and everyone's number of orders.
+
+  ```sql
+  SELECT c.customer_id, c.name, c.phone, NULL::int AS main_account_id, NULL AS main_account_name,
+         (SELECT count(*) FROM orders o WHERE o.customer_id = c.customer_id) AS order_count,
+         COALESCE((SELECT json_agg(json_build_object(
+                            'customer_id', s.customer_id, 'name', s.name,
+                            'order_count', (SELECT count(*) FROM orders o WHERE o.customer_id = s.customer_id))
+                          ORDER BY s.name, s.customer_id)
+                   FROM customer s WHERE s.main_account_id = c.customer_id), '[]') AS family
+  FROM   customer c
+  WHERE  c.main_account_id IS NULL
+  AND    c.phone LIKE '%' || $1 || '%'
+  ORDER  BY c.name, c.customer_id
+  ```
+
+- **Query 9** (Read; `GET /api/customers?q=`). Name search (any part, capitals ignored). `%` and `_` in what was typed are escaped, so they match only themselves. A family member gets the main account's phone and name.
+
+  ```sql
+  SELECT c.customer_id, c.name, COALESCE(c.phone, m.phone) AS phone,
+         c.main_account_id, m.name AS main_account_name, (SELECT count(*) FROM orders o WHERE o.customer_id = c.customer_id) AS order_count
+  FROM   customer c
+  LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+  WHERE  c.name ILIKE '%' || $1 || '%'
+  ORDER  BY c.name, c.customer_id
+  ```
+
+### 7.5 Register customer (`/customers/new`)
+
+**Purpose.** Adds a new customer (a main account) with a name, phone and address.
+
+**What the tailor can do.**
+
+- **Name**, **Phone** and **Address**, all required. Every missing or wrong field is marked with its own message before anything is sent.
+- A phone that is already registered is refused with a link to that customer, and a link to add the new person to that customer's family instead.
+- The registration date is set to today by the database.
+
+**Getting there and leaving.** **+ Register customer** on Customers, **+ Register new customer** after a search with no match, or **+ New customer** on Home. **Save** opens the new profile; **Cancel** goes back.
+
+**CRUD.** Create, Read.
+
+**SQL.** In the order they run:
+
+- **Query 3** (Read; `POST /api/customers`, `PUT /api/customers/:id`). Finds the customer who already has this phone, so a duplicate is refused with a link to them. When registering, `$2` is 0, so every customer counts; when editing, `$2` is the customer being edited, so keeping their own phone is fine. Run again if the insert or update hits `uq_customer_phone`, when two saves arrive at the same moment.
+
+  ```sql
+  SELECT customer_id, name FROM customer WHERE phone = $1 AND customer_id <> $2
+  ```
+
+- **Query 4** (Create; `POST /api/customers`). Registers a main account. The registration date is set by the column's default, `CURRENT_DATE`.
+
+  ```sql
+  INSERT INTO customer (name, phone, address) VALUES ($1, $2, $3) RETURNING customer_id
+  ```
+
+### 7.6 Add a family member (`/customers/new?main=<id>`)
+
+**Purpose.** Adds a family member (a sub account) to a main account. Each family member has their own measurements and orders but shares the main account's phone and address (decision D11).
+
+**What the tailor can do.**
+
+- Only a **Name** field. The page says whose family the person joins.
+- If the chosen customer is itself a family member, the page says so and links to the family's main account instead.
+
+**Getting there and leaving.** **+ Add family member** on a main account's profile, or the link offered for a duplicate phone. **Save** opens the new profile; **Cancel** goes back to the main account.
+
+**CRUD.** Create, Read.
+
+**SQL.** Query 7 loads the main account to show its name. Queries 5 and 6 run on **Save**.
+
+- **Query 7** (Read; `GET /api/customers/:id`). One customer's details. A family member gets the main account's phone and address, and the main account's name. The profile's other parts come from queries 10 to 12 in the same call.
+
+  ```sql
+  SELECT c.customer_id, c.name, c.main_account_id, m.name AS main_account_name,
+         COALESCE(c.phone, m.phone) AS phone, COALESCE(c.address, m.address) AS address,
+         c.date_registered
+  FROM   customer c
+  LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+  WHERE  c.customer_id = $1
+  ```
+
+- **Query 5** (Read; `POST /api/customers`). Checks that the main account exists before adding a family member to it.
+
+  ```sql
+  SELECT customer_id FROM customer WHERE customer_id = $1
+  ```
+
+- **Query 6** (Create; `POST /api/customers`). Adds a family member (sub account) with only a name. `trg_customer_rules` refuses a family member of a family member.
+
+  ```sql
+  INSERT INTO customer (main_account_id, name) VALUES ($1, $2) RETURNING customer_id
+  ```
+
+### 7.7 Customer profile (`/customers/<id>`)
+
+**Purpose.** Everything about one customer on one page: details, family, orders and latest measurements.
+
+**What the tailor can do.**
+
+- **Edit**, **Record measurements** and **New order** at the top.
+- The name, phone, address and registration date. A main account lists its family members with their number of orders, and **+ Add family member**; a family member links to the main account.
+- Orders, newest first, with status, delivery date, payment and total.
+- Latest measurements, one box per garment type with the date of its newest value and **Update**. Each measurement's name opens its history.
+
+**Getting there and leaving.** A search result, a family link, or after saving a customer, recording measurements or booking an order. Leave through the buttons, links or menu.
+
+**CRUD.** Read.
+
+**SQL.** In the order they run:
+
+- **Query 7** (Read): shown in 7.6.
+- **Query 10** (Read; `GET /api/customers/:id`). A main account's family members (sub accounts), each with their number of orders. Empty for a family member, who can't have one (decision D11).
+
+  ```sql
+  SELECT s.customer_id, s.name,
+         (SELECT count(*) FROM orders o WHERE o.customer_id = s.customer_id) AS order_count
+  FROM   customer s
+  WHERE  s.main_account_id = $1
+  ORDER  BY s.name, s.customer_id
+  ```
+
+- **Query 11** (Read; `GET /api/customers/:id`). The customer's orders, newest first, with status, delivery date and payment.
+
+  ```sql
+  SELECT order_id, order_type, order_date, delivery_date, status, payment_status,
+         total_price, number_of_garments
+  FROM   orders
+  WHERE  customer_id = $1
+  ORDER  BY order_date DESC, order_id DESC
+  ```
+
+- **Query 12** (Read; `GET /api/customers/:id`). The latest value of each measurement (from the view `vw_latest_measurements`), grouped by garment type. Each group's date is the date of its newest value; each value keeps its own date.
+
+  ```sql
+  SELECT garment_type_id, type_name, max(date_recorded) AS date_recorded,
+         json_agg(json_build_object(
+                    'garment_measurement_id', garment_measurement_id,
+                    'measurement_name', measurement_name,
+                    'value', value, 'unit', unit, 'date_recorded', date_recorded)
+                  ORDER BY garment_measurement_id) AS values
+  FROM   vw_latest_measurements
+  WHERE  customer_id = $1
+  GROUP  BY garment_type_id, type_name
+  ORDER  BY type_name, garment_type_id
+  ```
+
+### 7.8 Edit customer (`/customers/<id>/edit`)
+
+**Purpose.** Corrects a customer's details.
+
+**What the tailor can do.**
+
+- The register form, filled in, with the same checks. A phone that another customer has is refused with a link to them.
+- A family member has only **Name**; their phone and address are the main account's.
+- If someone else saved a change to this customer after the form was opened, the save is refused and **Load the latest details** reloads the form, so no change is lost without the tailor seeing it.
+
+**Getting there and leaving.** **Edit** on the profile. **Save** opens the profile; **Cancel** goes back to it.
+
+**CRUD.** Read, Update.
+
+**SQL.** Query 7 fills in the form. On **Save**, query 13 finds whether the customer is a family member: if so, query 15 changes the name; otherwise query 3 checks the phone and query 14 saves the details.
+
+- **Query 7** (Read): shown in 7.6.
+- **Query 13** (Read; `PUT /api/customers/:id`). Checks that the customer exists, and whether they are a main account or a family member, which decides the fields that can be edited.
+
+  ```sql
+  SELECT main_account_id FROM customer WHERE customer_id = $1
+  ```
+
+- **Query 15** (Update; `PUT /api/customers/:id`). Edits a family member's name, the only detail of their own (decision D11). `$3` is the name when the form was opened; if it changed meanwhile, the edit is refused (409).
+
+  ```sql
+  UPDATE customer SET name = $1 WHERE customer_id = $2 AND name = $3
+  ```
+
+- **Query 3** (Read): shown in 7.5.
+- **Query 14** (Update; `PUT /api/customers/:id`). Edits a main account. `$5` to `$7` are the details as they were when the form was opened: if someone else changed them meanwhile, no row is updated and the edit is refused (409), so two edits at the same time can't silently undo each other. The customer id doesn't change, so orders, measurements and family members stay linked, and family members show the new phone and address.
+
+  ```sql
+  UPDATE customer SET name = $1, phone = $2, address = $3
+  WHERE  customer_id = $4 AND name = $5 AND phone = $6 AND address = $7
+  ```
+
+### 7.9 Garment types (`/garment-types`)
+
+**Purpose.** Lists the garments the shop makes, with how many measurements and design options each has.
+
+**What the tailor can do.**
+
+- Each type by name, for example "5 measurements · 6 options"; the name opens the type.
+- **+ Add garment type** at the top.
+
+**Getting there and leaving.** **Garment types** in the menu (under **More** on a phone).
+
+**CRUD.** Read.
+
+**SQL.** One query:
+
+- **Query 16** (Read; `GET /api/garment-types`). Every garment type by name, with its number of measurements and options.
+
+  ```sql
+  SELECT gt.garment_type_id, gt.type_name,
+         (SELECT count(*) FROM garment_measurement gm WHERE gm.garment_type_id = gt.garment_type_id) AS measurement_count,
+         (SELECT count(*) FROM customization_option co WHERE co.garment_type_id = gt.garment_type_id) AS option_count
+  FROM   garment_type gt
+  ORDER  BY lower(gt.type_name), gt.garment_type_id
+  ```
+
+### 7.10 Add a garment type (`/garment-types/new`)
+
+**Purpose.** Adds a garment type with its measurements and its design options, grouped by category (for example Collar: Band, Shirt).
+
+**What the tailor can do.**
+
+- **Name**, then at least one measurement, then optional categories, each with at least one option. Boxes are added and removed with **+ Add** and **Remove**.
+- A missing name, no measurement, a measurement, option or category listed twice, or a category without a name or option is marked and nothing is sent. A type name already used is refused with a link to that type.
+
+**Getting there and leaving.** **+ Add garment type** on Garment types. **Save** opens the new type; **Cancel** goes back.
+
+**CRUD.** Create, Read.
+
+**SQL.** Query 17 checks the name. Queries 18 to 20 then run in one transaction (query 2), once for the type and once for each measurement and option, so a type is saved whole or not at all.
+
+- **Query 17** (Read; `POST /api/garment-types`, `PUT /api/garment-types/:id`). Finds another type that already has this name, ignoring capitals, so a duplicate is refused with a link to it. When adding, `$2` is 0, so every type counts; when editing, it is the type being edited. Run again if a save hits `uq_garment_type_name`, when two saves arrive at the same moment.
+
+  ```sql
+  SELECT garment_type_id, type_name FROM garment_type
+  WHERE lower(btrim(type_name)) = lower($1) AND garment_type_id <> $2
+  ```
+
+- **Query 18** (Create; `POST /api/garment-types`). Adds the type. Queries 18 to 20 run in one transaction (query 2), so a type is never saved without its measurements and options.
+
+  ```sql
+  INSERT INTO garment_type (type_name) VALUES ($1) RETURNING garment_type_id
+  ```
+
+- **Query 19** (Create; `POST /api/garment-types`, `PUT /api/garment-types/:id`). Adds each measurement the type needs, once per measurement.
+
+  ```sql
+  INSERT INTO garment_measurement (garment_type_id, measurement_name) VALUES ($1, $2)
+  ```
+
+- **Query 20** (Create; `POST /api/garment-types`, `PUT /api/garment-types/:id`). Adds each design option with its category, once per option.
+
+  ```sql
+  INSERT INTO customization_option (garment_type_id, category, option_name) VALUES ($1, $2, $3)
+  ```
+
+### 7.11 Garment type (`/garment-types/<id>`)
+
+**Purpose.** Shows one garment type: its measurements and its design options by category.
+
+**What the tailor can do.**
+
+- The measurements in the order they were added, and the options by category, or "No design options."
+- **Edit** at the top.
+
+**Getting there and leaving.** A name on Garment types, or after adding or editing a type. Leave through **Edit**, **← All garment types** or the menu.
+
+**CRUD.** Read.
+
+**SQL.** In the order they run:
+
+- **Query 21** (Read; `GET /api/garment-types/:id`). One garment type, or 404.
+
+  ```sql
+  SELECT garment_type_id, type_name FROM garment_type WHERE garment_type_id = $1
+  ```
+
+- **Query 22** (Read; `GET /api/garment-types/:id`). The type's measurements, in the order they were added, each with how many recorded measurements use it (one in use can't be removed).
+
+  ```sql
+  SELECT gm.garment_measurement_id, gm.measurement_name,
+         (SELECT count(*) FROM measurement m WHERE m.garment_measurement_id = gm.garment_measurement_id) AS uses
+  FROM   garment_measurement gm
+  WHERE  gm.garment_type_id = $1
+  ORDER  BY gm.garment_measurement_id
+  ```
+
+- **Query 23** (Read; `GET /api/garment-types/:id`). The type's design options grouped by category, categories and options in the order they were added, each option with how many garments use it.
+
+  ```sql
+  SELECT co.category,
+         json_agg(json_build_object('option_id', co.option_id, 'option_name', co.option_name,
+                                    'uses', (SELECT count(*) FROM garment_customization gc
+                                             WHERE gc.option_id = co.option_id))
+                  ORDER BY co.option_id) AS options
+  FROM   customization_option co
+  WHERE  co.garment_type_id = $1
+  GROUP  BY co.category
+  ORDER  BY min(co.option_id)
+  ```
+
+### 7.12 Edit a garment type (`/garment-types/<id>/edit`)
+
+**Purpose.** Renames a type, its measurements, categories and options, adds new ones, and removes ones nothing uses.
+
+**What the tailor can do.**
+
+- The add form, filled in. A measurement that recorded measurements use, or an option that garments use, has no **Remove**; a note says how often it is used.
+- If someone else saved the type while the form was open, nothing is saved and **Load the latest details** reloads it.
+
+**Getting there and leaving.** **Edit** on a garment type. **Save** opens the type; **Cancel** goes back to it.
+
+**CRUD.** Create, Read, Update, Delete.
+
+**SQL.** Queries 21 to 23 fill in the form. On **Save**, query 28 checks the type exists and query 17 the new name; the rest run in one transaction (query 2). Query 29 locks the type, so two edits of it run one after the other, and queries 30 and 31 read what is stored now: a difference from what the form was opened with means someone else changed it, and the use counts decide what may be removed. Then queries 32 and 33 remove what was left out, queries 34 to 36 rename what was renamed (through a placeholder name, so two names can be swapped), queries 19 and 20 add what is new, and query 37 renames the type.
+
+- **Query 21** (Read): shown in 7.11.
+- **Query 22** (Read): shown in 7.11.
+- **Query 23** (Read): shown in 7.11.
+- **Query 28** (Read; `PUT /api/garment-types/:id`). Answers 404 for an unknown type before anything else is checked.
+
+  ```sql
+  SELECT 1 FROM garment_type WHERE garment_type_id = $1
+  ```
+
+- **Query 17** (Read): shown in 7.10.
+- **Query 29** (Read; `PUT /api/garment-types/:id`). Locks the type for the rest of the transaction, so two edits of the same type run one after the other. Queries 29 to 37 run in one transaction (query 2).
+
+  ```sql
+  SELECT type_name FROM garment_type WHERE garment_type_id = $1 FOR UPDATE
+  ```
+
+- **Query 30** (Read; `PUT /api/garment-types/:id`). The stored measurements, compared with the ones the form was opened with (a difference means someone else changed the type: 409), and the use counts that decide what may be removed.
+
+  ```sql
+  SELECT gm.garment_measurement_id, gm.measurement_name,
+         (SELECT count(*) FROM measurement m WHERE m.garment_measurement_id = gm.garment_measurement_id) AS uses
+  FROM   garment_measurement gm WHERE gm.garment_type_id = $1
+  ```
+
+- **Query 31** (Read; `PUT /api/garment-types/:id`). The same for the stored options.
+
+  ```sql
+  SELECT co.option_id, co.category, co.option_name,
+         (SELECT count(*) FROM garment_customization gc WHERE gc.option_id = co.option_id) AS uses
+  FROM   customization_option co WHERE co.garment_type_id = $1
+  ```
+
+- **Query 32** (Delete; `PUT /api/garment-types/:id`). Removes a measurement left out of the edit; only ones no recorded measurement uses (query 30).
+
+  ```sql
+  DELETE FROM garment_measurement WHERE garment_measurement_id = $1
+  ```
+
+- **Query 33** (Delete; `PUT /api/garment-types/:id`). Removes an option left out of the edit; only ones no garment uses (query 31).
+
+  ```sql
+  DELETE FROM customization_option WHERE option_id = $1
+  ```
+
+- **Query 34** (Update; `PUT /api/garment-types/:id`). Renames a measurement. Run twice per renamed row: first to a placeholder (`#` and its id), then to the new name, so swapping two names never clashes with `uq_gm_type_name` halfway. Records that use it show the new name, since they refer to it by id.
+
+  ```sql
+  UPDATE garment_measurement SET measurement_name = $1 WHERE garment_measurement_id = $2
+  ```
+
+- **Query 35** (Update; `PUT /api/garment-types/:id`). The placeholder step for a renamed option (see query 34).
+
+  ```sql
+  UPDATE customization_option SET option_name = $1 WHERE option_id = $2
+  ```
+
+- **Query 36** (Update; `PUT /api/garment-types/:id`). Gives a renamed option its new name, and its category's new name when the category was renamed. Garments that use it show the new names.
+
+  ```sql
+  UPDATE customization_option SET category = $1, option_name = $2 WHERE option_id = $3
+  ```
+
+- **Query 19** (Create): shown in 7.10.
+- **Query 20** (Create): shown in 7.10.
+- **Query 37** (Update; `PUT /api/garment-types/:id`). Renames the type, when its name changed. New measurements and options are added with queries 19 and 20 in the same transaction.
+
+  ```sql
+  UPDATE garment_type SET type_name = $1 WHERE garment_type_id = $2
+  ```
+
+### 7.13 Record and update measurements (`/customers/<id>/measurements/new`)
+
+**Purpose.** Records a customer's measurements for one garment type, and later updates them. Every value is kept, so the history stays (section 4.2, R10).
+
+**What the tailor can do.**
+
+- **Garment type** shows only that type's measurements, each with its value and unit (inches or cm).
+- Empty rows are skipped. A value that isn't a number, is 0 or less, is 1000 or more, or has more than 2 decimals is marked and nothing is sent.
+- For a type the customer already has, each row starts with the latest value and its date, and only the values that changed are saved, each as a new record dated today.
+
+**Getting there and leaving.** **Record measurements** or a box's **Update** on the profile, or **Update** on a measurement's history. **Save** opens the profile; **Cancel** goes back to it.
+
+**CRUD.** Create, Read.
+
+**SQL.** Queries 7 and 12 load the customer and their latest values, and queries 16 and 21 to 23 the garment types and their measurements. On **Save**, queries 41 and 42 check the customer and the type, and query 43 saves the whole set in one `CALL`.
+
+- **Query 7** (Read): shown in 7.6.
+- **Query 12** (Read): shown in 7.7.
+- **Query 16** (Read): shown in 7.9.
+- **Query 21** (Read): shown in 7.11.
+- **Query 22** (Read): shown in 7.11.
+- **Query 23** (Read): shown in 7.11.
+- **Query 41** (Read; `POST /api/customers/:id/measurements`). Answers 404 for an unknown customer before anything else.
+
+  ```sql
+  SELECT 1 FROM customer WHERE customer_id = $1
+  ```
+
+- **Query 42** (Read; `POST /api/customers/:id/measurements`). The chosen garment type and its measurements (404 if there is no such type). Each value sent must be one of these, and each only once; the names are used in the error messages.
+
+  ```sql
+  SELECT gt.type_name, gm.garment_measurement_id, gm.measurement_name
+  FROM   garment_type gt
+  LEFT   JOIN garment_measurement gm ON gm.garment_type_id = gt.garment_type_id
+  WHERE  gt.garment_type_id = $1
+  ```
+
+- **Query 43** (Create; `POST /api/customers/:id/measurements`). Saves the whole set in one call to the stored procedure (decision D13). `$2` is the list of filled-in values, each `{ garment_measurement_id, value, unit }`; the procedure adds one `measurement` row per value, dated today by the column's default, and returns how many it saved in `p_saved`. Earlier values stay as history; the profile (query 12) shows the newest. Updating measurements (US-4.2) is the same call with only the values that changed, so each change is a new row and the old ones are kept (decision D4).
+
+  ```sql
+  CALL sp_record_measurements($1, $2::jsonb, NULL)
+  ```
+
+### 7.14 Measurement history (`/customers/<id>/measurements/<measurement id>`)
+
+**Purpose.** Shows every value recorded for one of a customer's measurements, so the tailor can see how it changed.
+
+**What the tailor can do.**
+
+- Newest first, each with its unit and date; the first is marked **Latest**.
+- **Update Kurta measurements** opens the form with that type chosen.
+
+**Getting there and leaving.** A measurement's name on the profile, or **History** on the update form. Leave through the customer link, **Update** or the menu.
+
+**CRUD.** Read.
+
+**SQL.** In the order they run:
+
+- **Query 44** (Read; `GET /api/customers/:id/measurements/:measurementId`). The customer's name for the page, or 404.
+
+  ```sql
+  SELECT name FROM customer WHERE customer_id = $1
+  ```
+
+- **Query 45** (Read; `GET /api/customers/:id/measurements/:measurementId`). The measurement's name and its garment type, or 404.
+
+  ```sql
+  SELECT gm.measurement_name, gt.garment_type_id, gt.type_name
+  FROM   garment_measurement gm
+  JOIN   garment_type gt ON gt.garment_type_id = gm.garment_type_id
+  WHERE  gm.garment_measurement_id = $1
+  ```
+
+- **Query 46** (Read; `GET /api/customers/:id/measurements/:measurementId`). Every value recorded for one of the customer's measurements, newest first. The order is the one `vw_latest_measurements` uses, so the first row is the value the profile shows.
+
+  ```sql
+  SELECT measurement_id, value, unit, date_recorded
+  FROM   measurement
+  WHERE  customer_id = $1 AND garment_measurement_id = $2
+  ORDER  BY date_recorded DESC, measurement_id DESC
+  ```
+
+### 7.15 Workers (`/workers`)
+
+**Purpose.** Finds a worker and shows how busy each one is.
+
+**What the tailor can do.**
+
+- One search box, "Name or phone number", with the same rule as for customers, and two filters: **Role** and **Availability**. The search and filters are kept in the address.
+- Each worker shows their phone, role, how many garments they are working on now, and "Unavailable" for anyone not taking new work.
+
+**Getting there and leaving.** **Workers** in the menu. A name opens the worker; **+ Add worker** opens Add a worker.
+
+**CRUD.** Read.
+
+**SQL.** Query 24, with `available=true`, also gives the list of workers to choose from on the Order screen.
+
+- **Query 24** (Read; `GET /api/workers?q=&role=&available=`). Searches and filters workers, by name. `$1` is the digits of a phone search and `$2` a name search (only one is given; `%` and `_` typed are searched for as themselves); `$3` is the role and `$4` the availability. A parameter left as NULL doesn't filter, so with nothing given every worker is listed. `current_garments` counts the garments given to the worker that aren't completed, on orders that aren't delivered or cancelled.
+
+  ```sql
+  SELECT w.worker_id, w.name, w.phone, w.role, w.available,
+         (SELECT count(*)
+          FROM   garment g
+          JOIN   fabric f ON f.fabric_id = g.fabric_id
+          JOIN   orders o ON o.order_id = f.order_id
+          WHERE  g.worker_id = w.worker_id
+          AND    g.status <> 'completed'
+          AND    o.status NOT IN ('delivered', 'cancelled')) AS current_garments
+  FROM   worker w
+  WHERE  ($1::text IS NULL OR w.phone LIKE '%' || $1 || '%')
+  AND    ($2::text IS NULL OR w.name ILIKE '%' || $2 || '%')
+  AND    ($3::text IS NULL OR w.role = $3)
+  AND    ($4::boolean IS NULL OR w.available = $4)
+  ORDER  BY lower(w.name), w.worker_id
+  ```
+
+### 7.16 Add a worker (`/workers/new`)
+
+**Purpose.** Adds a cutter, stitcher, embroiderer or finisher.
+
+**What the tailor can do.**
+
+- **Name**, **Phone** and **Role**, all required, and **Available for new work**, ticked by default.
+- A phone another worker has is refused with a link to that worker.
+
+**Getting there and leaving.** **+ Add worker** on Workers. **Save** opens the list; **Cancel** goes back.
+
+**CRUD.** Create, Read.
+
+**SQL.** In the order they run:
+
+- **Query 25** (Read; `POST /api/workers`, `PUT /api/workers/:id`). Finds the worker who already has this phone, so a duplicate is refused naming them. `$2` is the worker being edited, so keeping one's own phone is fine (0 when adding). Run again if the insert or update hits `uq_worker_phone`, when two saves arrive at the same moment.
+
+  ```sql
+  SELECT worker_id, name FROM worker WHERE phone = $1 AND worker_id <> $2
+  ```
+
+- **Query 26** (Create; `POST /api/workers`). Adds a worker. `available` is true unless the tailor unticks it.
+
+  ```sql
+  INSERT INTO worker (name, phone, role, available) VALUES ($1, $2, $3, $4) RETURNING worker_id
+  ```
+
+### 7.17 Worker (`/workers/<id>`)
+
+**Purpose.** Shows one worker and the garments they are working on now.
+
+**What the tailor can do.**
+
+- Their phone, role and availability, with **Edit**.
+- **Current garments**: garments given to them that aren't completed, on open orders, due first, each with its type, status, fabric, options and a link to its order.
+
+**Getting there and leaving.** A name on Workers, or a worker's name on an order. Leave through **Edit**, an order link or the menu.
+
+**CRUD.** Read.
+
+**SQL.** In the order they run:
+
+- **Query 27** (Read; `GET /api/workers/:id`). One worker, or 404.
+
+  ```sql
+  SELECT worker_id, name, phone, role, available FROM worker WHERE worker_id = $1
+  ```
+
+- **Query 38** (Read; `GET /api/workers/:id`). The garments the worker is working on now (the same rule as `current_garments` in query 24), each with its order, customer and delivery date, the ones due first at the top.
+
+  ```sql
+  SELECT d.garment_id, d.order_id, d.type_name, d.fabric_type, d.color, d.options, d.status,
+         o.delivery_date, c.name AS customer_name
+  FROM   vw_garment_details d
+  JOIN   orders o   ON o.order_id = d.order_id
+  JOIN   customer c ON c.customer_id = o.customer_id
+  WHERE  d.worker_id = $1
+  AND    d.status <> 'completed'
+  AND    o.status NOT IN ('delivered', 'cancelled')
+  ORDER  BY o.delivery_date, d.order_id, d.garment_id
+  ```
+
+### 7.18 Edit a worker (`/workers/<id>/edit`)
+
+**Purpose.** Corrects a worker's details, or marks them unavailable for new work.
+
+**What the tailor can do.**
+
+- The add form, filled in, with the same checks. Unticking **Available for new work** for someone with current garments says they keep those garments but won't be offered new ones.
+- If someone else changed the worker since the form was opened, the edit is refused and **Load the latest details** reloads it.
+
+**Getting there and leaving.** **Edit** on the worker's page. **Save** opens the worker; **Cancel** goes back.
+
+**CRUD.** Read, Update.
+
+**SQL.** Queries 27 and 38 fill in the form. On **Save**, query 39 checks the worker exists, query 25 the phone, and query 40 saves.
+
+- **Query 27** (Read): shown in 7.17.
+- **Query 38** (Read): shown in 7.17.
+- **Query 39** (Read; `PUT /api/workers/:id`). Answers 404 for an unknown worker before anything else.
+
+  ```sql
+  SELECT 1 FROM worker WHERE worker_id = $1
+  ```
+
+- **Query 25** (Read): shown in 7.16.
+- **Query 40** (Update; `PUT /api/workers/:id`). Edits a worker, including marking them unavailable. `$6` to `$9` are the details when the form was opened: if someone else changed the worker since, no row matches and the edit is refused. Their garments keep their `worker_id`, so they stay assigned; `trg_garment_rules` refuses new work for an unavailable worker.
+
+  ```sql
+  UPDATE worker SET name = $1, phone = $2, role = $3, available = $4
+  WHERE  worker_id = $5 AND name = $6 AND phone = $7 AND role = $8 AND available = $9
+  ```
+
+### 7.19 Orders (`/orders`)
+
+**Purpose.** Finds any order: the open ones by delivery date, or any order by number, phone or name.
+
+**What the tailor can do.**
+
+- One search box, "Order number, phone number or name". Digits find that order number first, then orders whose phone has them; anything else searches customer names.
+- Three filters, applied as soon as one is chosen: **Status** (open orders by default, all orders, or one status), **Payment** and **Delivery** (due today, due in the next 7 days, overdue). They are kept in the address, so Home's tiles open this screen already filtered.
+- Each order shows its status, the customer and phone, the delivery date and how far away it is, the number of garments, the price and the payment. An overdue order has a red edge, an **Overdue** badge and its days overdue in red.
+
+**Getting there and leaving.** **Orders** in the menu, or a tile on Home. An order number opens the order; **Upcoming deliveries** and **+ New order** open those screens.
+
+**CRUD.** Read.
+
+**SQL.** Every filter is a parameter, and one left blank (NULL) matches everything, so one query serves every combination.
+
+- **Query 50** (Read; `GET /api/orders`). The order list. `$1` is `open` (the default: not delivered or cancelled), `all`, or one status. `$2` is the payment, `$3` the delivery (`today`, `week` for today and the next 7 days, the same days as `vw_upcoming_orders`, or `overdue`), each `NULL` for any. `$4` is the digits typed, which match an order number or part of a phone, `$5` part of a name with `%` and `_` escaped; at most one of them is set. A family member's order shows, and is found by, the family's phone. Open orders come first, by delivery date, and the order whose number was typed comes before them. The database works out the days left and whether the order is overdue.
+
+  ```sql
+  SELECT o.order_id, o.order_type, o.original_order_id,
+         o.customer_id, c.name AS customer_name, COALESCE(c.phone, m.phone) AS phone,
+         c.main_account_id, m.name AS main_account_name,
+         o.order_date, o.delivery_date, o.delivery_date - CURRENT_DATE AS days_left,
+         (o.delivery_date < CURRENT_DATE AND o.status NOT IN ('delivered', 'cancelled')) AS overdue,
+         o.number_of_garments, o.total_price, o.status, o.payment_status
+  FROM   orders o
+  JOIN   customer c      ON c.customer_id = o.customer_id
+  LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+  WHERE  ($1 = 'all' OR o.status = $1
+          OR ($1 = 'open' AND o.status NOT IN ('delivered', 'cancelled')))
+  AND    ($2::text IS NULL OR o.payment_status = $2)
+  AND    ($3::text IS NULL
+          OR ($3 = 'today'   AND o.delivery_date = CURRENT_DATE)
+          OR ($3 = 'week'    AND o.delivery_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 7)
+          OR ($3 = 'overdue' AND o.delivery_date < CURRENT_DATE
+                             AND o.status NOT IN ('delivered', 'cancelled')))
+  AND    ($4::text IS NULL OR o.order_id::text = $4 OR COALESCE(c.phone, m.phone) LIKE '%' || $4 || '%')
+  AND    ($5::text IS NULL OR c.name ILIKE '%' || $5 || '%')
+  ORDER  BY (o.order_id::text IS NOT DISTINCT FROM $4) DESC,
+           (o.status NOT IN ('delivered', 'cancelled')) DESC,
+           o.delivery_date, o.order_id
+  ```
+
+### 7.20 Upcoming deliveries (`/orders/upcoming`)
+
+**Purpose.** Lists the open orders due in the next 7 days, and the overdue ones, so work is finished on time.
+
+**What the tailor can do.**
+
+- "8 orders to deliver, 3 of them overdue", then three groups, each soonest first: **Overdue**, **Due today** and **Due in the next 7 days**.
+- Each order is shown as on Orders. With nothing due: "Nothing due in the next 7 days".
+
+**Getting there and leaving.** **Upcoming deliveries** on Orders, or **See all** on Home. An order number opens the order.
+
+**CRUD.** Read.
+
+**SQL.** Query 56 reads the view `vw_upcoming_orders` (section 5.4).
+
+- **Query 56** (Read): shown in 7.3.
+
+### 7.21 Order (`/orders/<id>`)
+
+**Purpose.** Everything about one order, and every change that can be made to it. The API also says which actions the order allows and why the others are refused, so each button appears only when it is allowed.
+
+**What the tailor can do.**
+
+- The customer, phone and address, the dates and how far away the delivery is, the price and the payment; the fabrics; each garment with its status, fabric, options, worker and notes; and, on a delivered order, its alterations.
+- **Change payment** (Unpaid, Advance paid, Paid), on an open order.
+- **Edit date and price**, on an open order.
+- **Cancel order**, on a booked order only, after "Cancel order 5? A cancelled order can no longer be changed."
+- **Mark as delivered**, on a ready and paid order, after a question; otherwise a note says what is missing.
+- For each garment of an open order: **Assign worker** or **Change worker** (available workers only), **Change status** once it has a worker, and **Remove** while work on it hasn't started (never the order's last garment).
+- **+ New alteration**, on a delivered order.
+
+**Getting there and leaving.** An order number on Orders, Upcoming deliveries, Home, a worker's page or an order's alterations, or **Alteration of Order …** on an alteration. Leave through the links or the menu.
+
+**CRUD.** Read, Update, Delete.
+
+**SQL.** Queries 51 to 54 load the order. Change payment runs query 57; Edit date and price query 61; Cancel order and Mark as delivered query 58, with queries 59 and 60 first when delivering. The worker list is query 24 with `available=true`; Assign worker runs queries 62 and 63, and Change status queries 64 and 65. Remove runs queries 66 to 68 in one transaction (query 2). The triggers in section 5.5 have the last word on every change, and their messages are shown on this screen as they are.
+
+- **Query 51** (Read; `GET /api/orders/:id`). The order and its customer, or 404. A family member's order has the family's phone and address. The database works out the days left and whether it is overdue. With the order's status, payment and garments (query 53), the API also works out which actions the order allows, by the same rules as `trg_orders_rules`.
+
+  ```sql
+  SELECT o.order_id, o.order_type, o.original_order_id,
+         o.customer_id, c.name AS customer_name, c.main_account_id, m.name AS main_account_name,
+         COALESCE(c.phone, m.phone) AS phone, COALESCE(c.address, m.address) AS address,
+         o.order_date, o.delivery_date, o.delivery_date - CURRENT_DATE AS days_left,
+         (o.delivery_date < CURRENT_DATE AND o.status NOT IN ('delivered', 'cancelled')) AS overdue,
+         o.number_of_garments, o.total_price, o.status, o.payment_status
+  FROM   orders o
+  JOIN   customer c      ON c.customer_id = o.customer_id
+  LEFT   JOIN customer m ON m.customer_id = c.main_account_id
+  WHERE  o.order_id = $1
+  ```
+
+- **Query 52** (Read; `GET /api/orders/:id`). The order's fabrics, in the order they were added.
+
+  ```sql
+  SELECT fabric_id, fabric_type, color FROM fabric WHERE order_id = $1 ORDER BY fabric_id
+  ```
+
+- **Query 53** (Read; `GET /api/orders/:id`). Each garment of the order with its type, fabric, worker and design options (`"Collar: Band, Cuff: Round"`), from the view.
+
+  ```sql
+  SELECT garment_id, garment_type_id, type_name, fabric_id, fabric_type, color,
+         worker_id, worker_name, worker_role, status, notes, options
+  FROM   vw_garment_details
+  WHERE  order_id = $1
+  ORDER  BY garment_id
+  ```
+
+- **Query 54** (Read; `GET /api/orders/:id`). The alterations made to this order, oldest first.
+
+  ```sql
+  SELECT order_id, order_date, delivery_date, status
+  FROM   orders
+  WHERE  original_order_id = $1
+  ORDER  BY order_id
+  ```
+
+- **Query 57** (Update; `PATCH /api/orders/:id`). Sets an open order's payment to `unpaid`, `advance` or `paid` (`$1`, checked first). No row means there is no such order (404). `trg_orders_rules` refuses any change to a delivered or cancelled order with "Order 9 is delivered, so it can no longer be changed." (409). The order's status doesn't change; once a ready order is paid, it can be delivered.
+
+  ```sql
+  UPDATE orders SET payment_status = $1 WHERE order_id = $2 RETURNING order_id, payment_status
+  ```
+
+- **Query 61** (Update; `PATCH /api/orders/:id`). Changes an open order's delivery date (`$1`) and/or price (`$2`), each checked first as on New order; one left out (NULL) is kept. `chk_orders_dates` refuses a delivery date before the order date ("The delivery date must be on or after the order date.", 400), and `trg_orders_rules` refuses a delivered or cancelled order ("Order 9 is delivered, so it can no longer be changed.", 409). No row means there is no such order (404). The days left and overdue are worked out again wherever the order is shown.
+
+  ```sql
+  UPDATE orders
+  SET    delivery_date = COALESCE($1::date, delivery_date),
+         total_price   = COALESCE($2::numeric, total_price)
+  WHERE  order_id = $3
+  RETURNING order_id, order_date, delivery_date, total_price
+  ```
+
+- **Query 58** (Update; `PATCH /api/orders/:id`). Cancels or delivers an order when the body is `{ "status": "cancelled" }` or `{ "status": "delivered" }` (`$1`; any other status is refused first with 400, and so is sending a status and a payment together). Delivering is checked first with queries 59 and 60. No row means there is no such order (404). `trg_orders_rules` allows it only from `booked`: once cutting has started it refuses with "Order 9 can't be cancelled because cutting has already started.", a delivery before the order is ready and paid with "Order 9 can't be delivered until every garment is completed." or "… until the payment is marked as paid.", and a delivered or cancelled order with "Order 9 is cancelled, so it can no longer be changed." (all 409). The payment doesn't change. A cancelled or delivered order leaves the open orders and the upcoming deliveries, and all of a delivered order's garments are handed over with it.
+
+  ```sql
+  UPDATE orders SET status = $1 WHERE order_id = $2 RETURNING order_id, status
+  ```
+
+- **Query 59** (Read; `PATCH /api/orders/:id`). Reads the order before delivering it, to say everything that's missing. No row means there is no such order (404).
+
+  ```sql
+  SELECT order_id, status, payment_status FROM orders WHERE order_id = $1
+  ```
+
+- **Query 60** (Read; `PATCH /api/orders/:id`). The order's garment statuses, so a refusal says how many aren't completed yet, as the order page does: "Order 9 can't be delivered yet: 1 of 3 garments is not completed yet, and the payment isn't marked as paid." (409). The trigger still has the last word.
+
+  ```sql
+  SELECT status FROM vw_garment_details WHERE order_id = $1
+  ```
+
+- **Query 24** (Read): shown in 7.15.
+- **Query 62** (Read; `PATCH /api/garments/:id`). The worker the garment is being given to, or 404 "Worker not found."; their name and role go in the reply, for the page's notice. The list to choose from is query 24 with `available=true`, so only available workers are offered.
+
+  ```sql
+  SELECT worker_id, name, role FROM worker WHERE worker_id = $1
+  ```
+
+- **Query 63** (Update; `PATCH /api/garments/:id`). Gives the garment to the worker. A garment has one worker, so this replaces the one it had; the work carries on at the status it was at. `trg_garment_rules` refuses a worker marked unavailable ("This worker is marked as unavailable and can't be given new work.", 409; someone who already has the garment keeps it) and the garments of a delivered or cancelled order ("Order 9 is delivered, so its garments can no longer be changed.", 409). No row means there is no such garment (404).
+
+  ```sql
+  UPDATE garment SET worker_id = $1 WHERE garment_id = $2 RETURNING garment_id, status
+  ```
+
+- **Query 64** (Update; `PATCH /api/garments/:id`). Changes a garment's status to any of the four, so a mistake can be put right. `trg_garment_rules` refuses work without a worker ("Assign a worker to garment 25 before starting work on it.", 409) and the garments of a delivered or cancelled order ("Order 9 is delivered, so its garments can no longer be changed.", 409). `trg_garment_sync_order` then moves the order to the status its garments imply (`fn_derive_order_status`): booked, cutting, stitching, or ready once every garment is completed. No row means there is no such garment (404).
+
+  ```sql
+  UPDATE garment SET status = $1 WHERE garment_id = $2 RETURNING garment_id, status, fabric_id
+  ```
+
+- **Query 65** (Read; `PATCH /api/garments/:id`). The order's status after the change (the trigger has already moved it), so the page can say "Order 13 is now Ready."
+
+  ```sql
+  SELECT o.order_id, o.status FROM orders o JOIN fabric f ON f.order_id = o.order_id WHERE f.fabric_id = $1
+  ```
+
+- **Query 66** (Delete; `DELETE /api/garments/:id`). Removes a garment, in one transaction with queries 67 and 68; its chosen options go with it (`ON DELETE CASCADE`). `trg_garment_delete_rules` refuses a garment whose work has started ("Garment 7 can't be removed because work on it has already started."), the order's last garment ("An order needs at least one garment. Cancel order 10 instead."), and the garments of a delivered or cancelled order (all 409). `trg_garment_sync_order` then recounts the order's garments and moves its status; the price is kept. No row means there is no such garment (404).
+
+  ```sql
+  DELETE FROM garment g USING fabric f
+  WHERE  g.garment_id = $1 AND f.fabric_id = g.fabric_id
+  RETURNING g.garment_id, g.fabric_id, f.order_id
+  ```
+
+- **Query 67** (Delete; `DELETE /api/garments/:id`). Removes the garment's fabric too if no other garment is made from it, since every fabric must be used by a garment (`trg_fabric_has_garment`, checked when the transaction commits).
+
+  ```sql
+  DELETE FROM fabric
+  WHERE  fabric_id = $1 AND NOT EXISTS (SELECT 1 FROM garment WHERE fabric_id = $1)
+  RETURNING fabric_id
+  ```
+
+- **Query 68** (Read; `DELETE /api/garments/:id`). The order after the removal, so the page can say "Order 5 now has 3 garments." and, if its status moved, what it is now.
+
+  ```sql
+  SELECT status, number_of_garments FROM orders WHERE order_id = $1
+  ```
+
+### 7.22 New order: choose the customer (`/orders/new`)
+
+**Purpose.** Asks who the order is for before the form opens. Each family member gets their own order (decision D11).
+
+**What the tailor can do.**
+
+- One search box, "Find the customer by phone number or name", with the same rules as on Customers. Each person found opens the order form for them.
+- With no match: "No customer found" and **+ Register new customer**.
+
+**Getting there and leaving.** **+ New order** on Orders or Home, or **Choose another customer** on the form.
+
+**CRUD.** Read.
+
+**SQL.** In the order they run:
+
+- **Query 8** (Read): shown in 7.4.
+- **Query 9** (Read): shown in 7.4.
+
+### 7.23 New order (`/orders/new?customer=<id>`)
+
+**Purpose.** Books an order: its fabrics, its garments with their design options, the dates, the price and the payment, all in one step.
+
+**What the tailor can do.**
+
+- **Fabrics**, each with a type and colour, and **Garments**, each with a garment type, one of the fabrics, at most one option per design category, and notes. Under each garment, the customer's latest measurements for that type, or a warning that there are none yet.
+- **Order date** (today to start with), **Delivery date**, **Price (Rs)** and **Payment**.
+- **Book order** checks everything first, with the API's messages, and books the order in one request; a second click books nothing more.
+
+**Getting there and leaving.** **New order** on the profile, or a person chosen on the previous screen. **Book order** opens the profile, which says "Order 12 booked."; **Cancel** books nothing.
+
+**CRUD.** Create, Read.
+
+**SQL.** Queries 7 and 10 to 12 load the customer and their measurements, and queries 16 and 21 to 23 the garment types and options. **Book order** runs queries 47 and 48 to check the customer and the chosen types and options, then query 49, one `CALL` to `sp_create_order` (section 5.6), which saves the order, fabrics, garments and options together or not at all.
+
+- **Query 7** (Read): shown in 7.6.
+- **Query 10** (Read): shown in 7.7.
+- **Query 11** (Read): shown in 7.7.
+- **Query 12** (Read): shown in 7.7.
+- **Query 16** (Read): shown in 7.9.
+- **Query 21** (Read): shown in 7.11.
+- **Query 22** (Read): shown in 7.11.
+- **Query 23** (Read): shown in 7.11.
+- **Query 47** (Read; `POST /api/orders`). Answers 404 for an unknown customer before anything else. The customer can be a main account or a family member, who gets an order of their own (decision D11).
+
+  ```sql
+  SELECT 1 FROM customer WHERE customer_id = $1
+  ```
+
+- **Query 48** (Read; `POST /api/orders`). The garment types the order uses, each with its design options. `$1` is the list of type ids. A type that isn't there gets a 404; each garment's options must be its type's own, each once, and at most one per category. The names are used in the error messages.
+
+  ```sql
+  SELECT gt.garment_type_id, gt.type_name, co.option_id, co.category, co.option_name
+  FROM   garment_type gt
+  LEFT   JOIN customization_option co ON co.garment_type_id = gt.garment_type_id
+  WHERE  gt.garment_type_id = ANY($1::int[])
+  ```
+
+- **Query 49** (Create; `POST /api/orders`). Books the whole order in one call to the stored procedure (decision D13): the order, its fabrics (`$8`, each `{ fabric_type, color }`), its garments and each garment's options (`$9`, each `{ garment_type_id, fabric_index, option_ids, notes }`). `$2` is `new`, or `alteration` with `$3` the original order (`NULL` for a new order). `$4` is the order date, or `NULL` for today. The procedure returns the new id in `p_order_id`. The order starts as `booked` with its garments counted (`trg_orders_rules`, `trg_garment_sync_order`); an alteration has its own dates, price and payment, and `trg_orders_rules` refuses one whose original isn't a delivered order of the same customer. If any rule is broken, nothing is saved.
+
+  ```sql
+  CALL sp_create_order($1::int, $2::varchar, $3::int, $4::date, $5::date, $6::numeric, $7::varchar, $8::jsonb, $9::jsonb, NULL)
+  ```
+
+### 7.24 New alteration (`/orders/new?customer=<id>&original=<order id>`)
+
+**Purpose.** Books an alteration of a delivered order: a new order of its own, with its own dates, price and payment, linked to the original.
+
+**What the tailor can do.**
+
+- The New order form, titled "New alteration", with the customer and the original order fixed.
+- If the original isn't a delivered order of this customer, the page says why ("Only delivered orders can be altered. Order 3 is still stitching.") and shows no form.
+
+**Getting there and leaving.** **+ New alteration** on a delivered order. **Book alteration** opens the profile; the original order then lists it under Alterations. **Cancel** goes back to the original.
+
+**CRUD.** Create, Read.
+
+**SQL.** As New order, plus queries 51 to 54, which load the original order and whether it can be altered, and query 55, which checks the original again when booking.
+
+- **Query 7** (Read): shown in 7.6.
+- **Query 10** (Read): shown in 7.7.
+- **Query 11** (Read): shown in 7.7.
+- **Query 12** (Read): shown in 7.7.
+- **Query 51** (Read): shown in 7.21.
+- **Query 52** (Read): shown in 7.21.
+- **Query 53** (Read): shown in 7.21.
+- **Query 54** (Read): shown in 7.21.
+- **Query 16** (Read): shown in 7.9.
+- **Query 21** (Read): shown in 7.11.
+- **Query 22** (Read): shown in 7.11.
+- **Query 23** (Read): shown in 7.11.
+- **Query 47** (Read): shown in 7.23.
+- **Query 55** (Read; `POST /api/orders`). The original order of an alteration: 404 if there is none, and refused (409) unless it is a delivered order of the same customer. The reasons read as on the order page ("Only delivered orders can be altered. Order 9 was cancelled."); `trg_orders_rules` checks the same again when the order is saved (query 49).
+
+  ```sql
+  SELECT customer_id, status FROM orders WHERE order_id = $1
+  ```
+
+- **Query 48** (Read): shown in 7.23.
+- **Query 49** (Create): shown in 7.23.
+
+### 7.25 Page not found (any other address)
+
+**Purpose.** Tells the tailor that an address doesn't exist, instead of showing a blank page.
+
+**What the tailor can do.**
+
+- "There's no page at this address. The link may be old, or the address may have a typo." and **Go to Home**.
+
+**Getting there and leaving.** An old link or a typo. Leave with **Go to Home** or the menu.
+
+**CRUD.** None.
+
+**SQL.** This screen runs no SQL.
+
+### 7.26 Every query is covered
+
+All 69 queries the API runs appear above, each with its purpose, its CRUD type and the SQL as it is in the code. `server/test/report-sql.test.js` checks on every run that each SQL statement in `server/src` is in this section, so the report can't fall behind the code. SQL that only the tests run (rebuilding the test database, and a few temporary triggers that prove a rule) is not part of the app and is listed separately in `docs/sql-queries.md`.
 
 ## 8. Team contributions
 
