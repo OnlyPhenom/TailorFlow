@@ -214,6 +214,7 @@ test('each garment shows its type, fabric, options, worker, status and notes', a
       notes: 'Loose fit',
       // From vw_garment_details, by category.
       options: 'Collar: Band, Cuff: Round',
+      remove: { allowed: false, reason: `Garment ${first} can't be removed because work on it has already started.` },
     },
     {
       garment_id: second,
@@ -228,6 +229,7 @@ test('each garment shows its type, fabric, options, worker, status and notes', a
       status: 'not_started',
       notes: null,
       options: '',
+      remove: { allowed: true },
     },
   ]);
   // The order follows its garments.
@@ -319,6 +321,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     ),
     assign_workers: yes,
     change_garment_status: yes,
+    remove_garments: yes,
     new_alteration: no(`Only delivered orders can be altered. Order ${booked} is still booked.`),
   });
   assert.deepEqual(await actionsOf(stitching), {
@@ -330,6 +333,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     ),
     assign_workers: yes,
     change_garment_status: yes,
+    remove_garments: yes,
     new_alteration: no(`Only delivered orders can be altered. Order ${stitching} is still stitching.`),
   });
   assert.deepEqual((await actionsOf(readyUnpaid)).deliver, no(`Order ${readyUnpaid} can't be delivered yet: the payment isn't marked as paid.`));
@@ -340,6 +344,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     deliver: yes,
     assign_workers: yes,
     change_garment_status: yes,
+    remove_garments: yes,
     new_alteration: no(`Only delivered orders can be altered. Order ${readyPaid} is still ready.`),
   });
   const locked = (orderId, state) => no(`Order ${orderId} is ${state}, so it can no longer be changed.`);
@@ -350,6 +355,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     deliver: locked(delivered, 'delivered'),
     assign_workers: no(`Order ${delivered} is delivered, so its garments can no longer be changed.`),
     change_garment_status: no(`Order ${delivered} is delivered, so its garments can no longer be changed.`),
+    remove_garments: no(`Order ${delivered} is delivered, so its garments can no longer be removed.`),
     new_alteration: yes,
   });
   assert.deepEqual(await actionsOf(cancelled), {
@@ -359,6 +365,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     deliver: locked(cancelled, 'cancelled'),
     assign_workers: no(`Order ${cancelled} is cancelled, so its garments can no longer be changed.`),
     change_garment_status: no(`Order ${cancelled} is cancelled, so its garments can no longer be changed.`),
+    remove_garments: no(`Order ${cancelled} is cancelled, so its garments can no longer be removed.`),
     new_alteration: no(`Only delivered orders can be altered. Order ${cancelled} was cancelled.`),
   });
 
