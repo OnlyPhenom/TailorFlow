@@ -17,15 +17,169 @@ This draft follows the report format in the course brief (sections 1–8). Each 
 
 ## 1. Title page
 
-*To be written in US-9.2: course, project title, names and ERPs.*
+| | |
+| --- | --- |
+| **Course** | CS 341 Database Systems (101949), Fall 2026 |
+| **Project** | TailorFlow: Tailor Management System |
+| **Team** | Two members (names and ERPs on the submitted copy) |
+
+This repository is public, so the team members' names and ERPs are not kept in it. They are on the title page of the report as submitted.
 
 ## 2. Business scenario and research
 
-*To be written in US-9.1 and US-9.2: the business scenario, what the interview with the tailor showed and how it shaped the system, and a comparison of at least two existing apps (features, strengths and limitations).*
+### 2.1 Business domain, problem and purpose
+
+**Domain.** Tailoring of made-to-measure gents clothing, such as shalwar kameez, kurtas and waistcoats (decision D10). A tailor's shop takes a customer's measurements, takes the fabric for an order, and has its workers cut and stitch each garment to the customer's choice of design.
+
+**Problem.** A single garment can be made in many ways: the measurements differ from one type of garment to another, and the customer chooses the collar, cuffs, pockets and other details. The apps made for tailors are rigid. They fix the order in which details are entered, use one measurement unit for everything, and can't record fabric or new kinds of garment. Many traditional tailors find them tedious, so they keep their records in books. Books take up space, are slow to search, and make it hard to see which orders are due.
+
+**Purpose.** TailorFlow is an OLTP web app that the tailor or shop manager uses at the counter all day. It records customers and their families, each customer's measurements for each type of garment, and orders with their fabrics, garments and design choices. It assigns each garment to a worker and follows the order from booking through cutting and stitching to delivery and payment. The aim is an app simple enough that an experienced tailor prefers it to the record book, and flexible enough that no detail has to be left out.
+
+**Significance.** Every order is in one place and can be found by phone number in seconds. The shop sees at a glance what is due today, what is overdue and what is ready for pickup. The rules of the trade are kept by the database itself (section 3.2), so a mistake such as delivering an unpaid order, or cancelling one that has already been cut, is refused whichever screen it comes from.
+
+### 2.2 Interview findings
+
+Before defining the scenario we interviewed a working tailor about how a tailoring shop runs day to day. The recording is submitted separately as the proof of interview (US-9.1). Most of what he described matched what we expected, such as the kinds of garment and the optional design choices, which gave us confidence in the plan. Four findings changed the system:
+
+| What the tailor told us | How it shaped TailorFlow |
+| --- | --- |
+| Customers care a great deal about the design of each garment, and the tailor tries to meet every request. | Each garment type has its own design options, grouped by category (Collar, Cuff, Pockets…). The tailor can add new garment types, options and categories at any time (sections 7.10 and 7.12). A garment may have no options at all, and has at most one per category (decision D2). |
+| Each fabric is kept for its own order and never mixed with a similar fabric from another order. | Every fabric belongs to exactly one order and can't move to another. A garment can only be made from a fabric of its own order, and one fabric can be used for several garments of that order (section 4.2, R4 and R5). |
+| A customer's measurements are reused, but each type of garment needs different measurements. | Each garment type has its own list of measurements. The measurement form shows only the ones the chosen type needs, all on one screen and in any order (section 7.13). Old values are kept, so the tailor can see how a measurement changed (decision D4). |
+| The price is at the tailor's discretion. It depends on the season, the urgency, the garment, the cloth and how complex the work is. | The tailor types in the price of each order. Automatic pricing was ruled out (product backlog, "Won't do"), because it would rarely give a price the tailor would accept. |
+
+### 2.3 Existing applications
+
+We studied two apps made for tailors and shop managers, **E-Tailors** and **Smart Tailors**. They look and work much alike, but differ in a few important ways.
+
+**E-Tailors**
+
+- *Features:* tabs for customers, orders and workers; a step-by-step form for adding an order or a customer; lists of all customers, orders and workers; search by name.
+- *Strengths:* a simple interface that is easy to move around; the step-by-step form guides a new user; everything can be seen at a glance.
+- *Limitations:* the home page is crowded with analytics that a tailor doesn't need day to day. One measurement unit is used for everything. There is no way to record fabric or materials, or to customize an existing type of garment. The step-by-step entry is fixed, so the tailor can't, for example, take the lower measurements first. New types of garment can't be added. Customers can only be found by name.
+
+**Smart Tailors**
+
+- *Features:* the same tab navigation as E-Tailors, with fewer tabs; filters for workers, orders and customers; custom types of garment can be added.
+- *Strengths:* the filters make the right entry much easier to find. It is the only one of the two where the tailor can add new types of garment.
+- *Limitations:* with fewer tabs, more is packed onto each screen, which is harder for someone who isn't comfortable with technology. Otherwise it shares E-Tailors' problems: a cluttered home page, no variety among workers, the same limits on design freedom, and the fixed step-by-step entry. Customers are found by name. The same name can be spelled in several ways, so a customer can be hard to find.
+
+**Compared with TailorFlow**
+
+| | E-Tailors | Smart Tailors | TailorFlow |
+| --- | --- | --- | --- |
+| Find a customer | By name | By name | By phone number or by name (section 7.4) |
+| Home page | Analytics | Analytics | Only what needs attention today: due today, due this week, overdue, ready, and the next deliveries (section 7.3) |
+| Screens | Simple tabs | Fewer tabs, crowded screens | Five areas in the menu, one task per screen |
+| Measurement entry | Fixed order, one unit | Fixed order, one unit | One form per garment type, any order, inches or cm for each value, history kept |
+| New garment types | No | Yes | Yes, with their own measurements and design options |
+| Design options per garment | Not for existing types | Not for existing types | Yes, by category, at most one per category |
+| Fabric | Not recorded | Not recorded | Recorded per order, and linked to the garments made from it |
+| Workers | No variety | No variety, but filters | A role for each (cutter, stitcher, embroiderer, finisher) and whether they are available; filters by role and availability (section 7.15) |
+| Filters on orders | Fewer | More | Status, payment and delivery window, with search by order number, phone or name (section 7.19) |
+
+TailorFlow keeps the strengths of both apps: E-Tailors' simple navigation and Smart Tailors' filters and custom garment types. It avoids their common limitations.
 
 ## 3. Business rules and use cases
 
-*To be written in US-9.2: the business rules and use cases, matching what was built.*
+### 3.1 Users
+
+TailorFlow has **one type of user**: the tailor or shop manager, who runs the counter and the workshop. Workers and customers don't use the app themselves. Since there is only one type of user, the app has no logins (product backlog, "Won't do").
+
+### 3.2 Business rules
+
+The rules come from the interview and the research (section 2), and from decisions D2, D3, D4, D10 and D11 in the product backlog. Each one is enforced by the database itself, so no screen can get around it, and the app shows the database's message when a change is refused. The last column names the constraint, trigger or procedure that enforces the rule; sections 5.3 to 5.6 explain them, and `database/rule_checks.sql` proves each one (section 5.8).
+
+**Customers**
+
+| # | Rule | Enforced by |
+| --- | --- | --- |
+| BR1 | A customer is either a **main account**, with a name, phone number and address, or a **family member** (sub account) of one main account, with only a name. A family member uses the main account's phone and address (decision D11). | `chk_customer_account`, `fk_customer_main` |
+| BR2 | A main account's phone number is unique, and is a Pakistani mobile number (03 followed by 9 digits). | `uq_customer_phone`, `chk_customer_phone` |
+| BR3 | Family accounts go one level deep: a family member can't have family members of its own. | `trg_customer_rules` |
+| BR4 | A customer is added only when every required detail is entered. The registration date is set automatically. | `NOT NULL`, `chk_customer_name`, `chk_customer_addr` |
+
+**Workers**
+
+| # | Rule | Enforced by |
+| --- | --- | --- |
+| BR5 | A worker has a name, a unique phone number and a role: cutter, stitcher, embroiderer or finisher. A worker is added only when all of these are entered. | `uq_worker_phone`, `chk_worker_phone`, `chk_worker_name`, `chk_worker_role` |
+| BR6 | A worker marked unavailable can't be given new work, but keeps the garments they already have. | `trg_garment_rules` |
+
+**Garment types and measurements**
+
+| # | Rule | Enforced by |
+| --- | --- | --- |
+| BR7 | Each garment type has a unique name, whatever its capitals or spaces ("Kurta" and "kurta " are the same). | `uq_garment_type_name` |
+| BR8 | Each garment type has its own measurements and its own design options, grouped by category. A measurement name is unique within its type, and so is an option within its category. | `uq_gm_type_name`, `uq_co_type_cat_name` |
+| BR9 | A measurement or design option that is already in use can't be removed. | `fk_measurement_gm`, `fk_gc_option` |
+| BR10 | Every measurement value is greater than zero, in inches or centimetres. Measuring again adds a new dated value and keeps the old one; the screens show the latest (decision D4). | `chk_measurement_value`, `chk_measurement_unit`, `sp_record_measurements`, `vw_latest_measurements` |
+
+**Orders**
+
+| # | Rule | Enforced by |
+| --- | --- | --- |
+| BR11 | An order belongs to exactly one customer. A customer can have zero or many orders, and each family member has their own (decision D11). | `fk_orders_customer` |
+| BR12 | An order is added only when all its details are entered: at least one fabric and one garment, the delivery date, the price and the payment. It is saved completely or not at all. | `sp_create_order` |
+| BR13 | The delivery date is on or after the order date, and the price is not negative. The tailor sets the price. | `chk_orders_dates`, `chk_orders_price` |
+| BR14 | An order's status is always one of booked, cutting, stitching, ready, delivered and cancelled, and a new order starts as booked. Its payment is unpaid, advance or paid. | `chk_orders_status`, `chk_orders_payment`, `trg_orders_rules` |
+| BR15 | While an order is open, its status follows its garments. It moves to cutting and stitching as work starts, and becomes **ready only when every garment is completed**. | `trg_garment_sync_order`, `fn_derive_order_status` |
+| BR16 | An order can be cancelled only **before cutting starts**. | `trg_orders_rules` |
+| BR17 | An order can be delivered only when it is ready **and paid** (decision D3). It is delivered as a whole: there is no partial delivery. | `trg_orders_rules` |
+| BR18 | A delivered or cancelled order is final: neither it nor its fabrics, garments or design choices can change. | `trg_orders_rules`, `trg_fabric_rules`, `trg_garment_rules`, `trg_customization_rules` |
+| BR19 | Altering garments from an earlier order is a **new order** of type alteration, linked to a delivered order of the same customer. | `chk_orders_alteration`, `trg_orders_rules` |
+| BR20 | An order's number of garments always matches its garments. | `trg_orders_rules`, `trg_garment_sync_order` |
+
+**Fabrics and garments**
+
+| # | Rule | Enforced by |
+| --- | --- | --- |
+| BR21 | A fabric belongs to one order and can't move to another. It is used by at least one garment, and can be used by several garments of that order. | `fk_fabric_order`, `trg_fabric_rules`, `trg_fabric_has_garment`, `trg_garment_leaves_fabric` |
+| BR22 | A garment is made from a fabric of its own order, and its type can't change. | `trg_garment_rules` |
+| BR23 | A garment is assigned to at most one worker at a time, and a worker can have many garments. Work on a garment can't start until it has a worker. | `fk_garment_worker`, `trg_garment_rules` |
+| BR24 | A garment has zero or many design options (decision D2). Each must be offered for the garment's type, and a garment has at most one option per category. | `trg_customization_rules` |
+| BR25 | A garment can be removed from an order only if work on it hasn't started, and never if it is the order's last garment. | `trg_garment_delete_rules` |
+
+**Changes from the first draft.** The rules in the first draft of this report were checked against the build, and four changed:
+
+- A garment has *zero or many* design options, not one or many, since a plain garment is normal (decision D2).
+- "An order can't be finished until the payment status is updated" now means it must be **paid** before delivery (decision D3).
+- The unique phone number belongs to the main account, so a family can share one number (decision D11).
+- Measurements keep their history instead of being overwritten (decision D4).
+
+### 3.3 Use cases
+
+These are the main tasks the tailor can perform. The CRUD column is that of the queries behind the task; section 7 shows each screen and its SQL.
+
+| # | Use case | Screen | CRUD |
+| --- | --- | --- | --- |
+| UC1 | See what needs attention today | Home (7.3) | Read |
+| UC2 | Register a customer | Register customer (7.5) | Create |
+| UC3 | Add a family member to a customer | Add a family member (7.6) | Create |
+| UC4 | Search for a customer by phone number or name | Customers (7.4) | Read |
+| UC5 | View a customer's details, family, measurements and orders | Customer profile (7.7) | Read |
+| UC6 | Edit a customer's details | Edit customer (7.8) | Update |
+| UC7 | Record or update a customer's measurements for a garment type | Record and update measurements (7.13) | Create |
+| UC8 | See the history of a measurement | Measurement history (7.14) | Read |
+| UC9 | Add a garment type with its measurements and design options | Add a garment type (7.10) | Create |
+| UC10 | Edit a garment type: rename, add, or remove what isn't used | Edit a garment type (7.12) | Create, Update, Delete |
+| UC11 | Add a worker | Add a worker (7.16) | Create |
+| UC12 | Search for workers by name or phone, role and availability | Workers (7.15) | Read |
+| UC13 | View a worker's current garments, and edit the worker's details | Worker (7.17), Edit a worker (7.18) | Read, Update |
+| UC14 | Create an order with its fabrics, garments and design choices | New order (7.22, 7.23) | Create |
+| UC15 | Create an alteration of a delivered order | New alteration (7.24) | Create |
+| UC16 | View and search orders by number, phone, name, status, payment or delivery date | Orders (7.19) | Read |
+| UC17 | View upcoming and overdue deliveries | Upcoming deliveries (7.20) | Read |
+| UC18 | View an order with its fabrics, garments and alterations | Order (7.21) | Read |
+| UC19 | Assign a garment to a worker, or give it to another | Order (7.21) | Update |
+| UC20 | Change a garment's status | Order (7.21) | Update |
+| UC21 | Remove a garment from an order | Order (7.21) | Delete |
+| UC22 | Update an order's payment status | Order (7.21) | Update |
+| UC23 | Change an order's delivery date and price | Order (7.21) | Update |
+| UC24 | Cancel an order | Order (7.21) | Update |
+| UC25 | Mark an order as delivered | Order (7.21) | Update |
+
+Every use case from the first draft is here. The others, such as UC1 (Home), UC3 (family members), UC15 (alterations) and UC23 (delivery date and price), were added as the app was built.
 
 ## 4. Data modeling
 
