@@ -85,16 +85,23 @@ async function lists() {
 
 const lengths = (listed) => Object.fromEntries(Object.entries(listed).map(([key, ids]) => [key, ids.length]));
 
-// The summary, with the lists it should match: read again until no other
-// test changed the lists while the summary was being read.
+// The summary, with the lists it should match. Other test files add orders
+// and close them again within milliseconds, so an order can be counted by
+// the summary yet be in neither list read around it. Read again until the
+// lists did not change and the counts match them; a summary that is really
+// wrong never matches, and the last reading is returned for the assertion
+// to show the difference.
 async function summaryWithLists() {
+  let reading;
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const before = await lists();
     const summary = await get('/api/orders/summary');
     const after = await lists();
-    if (JSON.stringify(before) === JSON.stringify(after)) return { summary, listed: after };
+    reading = { summary, listed: after };
+    const steady = JSON.stringify(before) === JSON.stringify(after);
+    if (steady && JSON.stringify(summary) === JSON.stringify(lengths(after))) return reading;
   }
-  throw new Error('The orders kept changing while the summary was read.');
+  return reading;
 }
 
 test('each count is the number of orders its filter lists, and the orders added here are among them', async () => {
