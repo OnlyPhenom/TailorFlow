@@ -24,6 +24,10 @@ async function sourceFiles(dir) {
   return files.flat();
 }
 
+// A Windows clone with core.autocrlf checks the docs out with CRLF line
+// endings, so lines are compared with LF only.
+const readText = async (path) => (await readFile(path, 'utf8')).replace(/\r\n/g, '\n');
+
 const flat = (sql) => sql.replace(/\s+/g, ' ').trim();
 
 // The SQL text of every query(...) and client.query(...) call in the code.
@@ -55,11 +59,11 @@ function missingFrom(section, statements, numbers) {
 }
 
 async function sources() {
-  const report = await readFile(join(DOCS, 'report.md'), 'utf8');
-  const catalogue = await readFile(join(DOCS, 'sql-queries.md'), 'utf8');
+  const report = await readText(join(DOCS, 'report.md'));
+  const catalogue = await readText(join(DOCS, 'sql-queries.md'));
   const numbers = [...catalogue.matchAll(/^\| (\d+) \|/gm)].map((m) => Number(m[1]));
   const statements = [];
-  for (const file of await sourceFiles(SRC)) statements.push(...sqlIn(await readFile(file, 'utf8')));
+  for (const file of await sourceFiles(SRC)) statements.push(...sqlIn(await readText(file)));
   return { section: section7(report), numbers, statements };
 }
 
@@ -71,7 +75,7 @@ test('every SQL statement in src/ is shown in report section 7, and every number
 });
 
 test('every screen in docs/screens.md has its own part of section 7', async () => {
-  const screens = await readFile(join(DOCS, 'screens.md'), 'utf8');
+  const screens = await readText(join(DOCS, 'screens.md'));
   const addresses = [...screens.matchAll(/^\| (`[^`]+`|any other address) \|/gm)].map((m) => m[1]);
   assert.ok(addresses.length >= 20, `only ${addresses.length} screens found`);
   const { section } = await sources();
