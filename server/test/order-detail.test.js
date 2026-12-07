@@ -318,6 +318,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
       `Order ${booked} can't be delivered yet: 2 of 2 garments are not completed yet, and the payment isn't marked as paid.`,
     ),
     assign_workers: yes,
+    change_garment_status: yes,
     new_alteration: no(`Only delivered orders can be altered. Order ${booked} is still booked.`),
   });
   assert.deepEqual(await actionsOf(stitching), {
@@ -328,6 +329,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
       `Order ${stitching} can't be delivered yet: 1 of 2 garments is not completed yet, and the payment isn't marked as paid.`,
     ),
     assign_workers: yes,
+    change_garment_status: yes,
     new_alteration: no(`Only delivered orders can be altered. Order ${stitching} is still stitching.`),
   });
   assert.deepEqual((await actionsOf(readyUnpaid)).deliver, no(`Order ${readyUnpaid} can't be delivered yet: the payment isn't marked as paid.`));
@@ -337,6 +339,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     cancel: no(`Order ${readyPaid} can't be cancelled because cutting has already started.`),
     deliver: yes,
     assign_workers: yes,
+    change_garment_status: yes,
     new_alteration: no(`Only delivered orders can be altered. Order ${readyPaid} is still ready.`),
   });
   const locked = (orderId, state) => no(`Order ${orderId} is ${state}, so it can no longer be changed.`);
@@ -346,6 +349,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     cancel: locked(delivered, 'delivered'),
     deliver: locked(delivered, 'delivered'),
     assign_workers: no(`Order ${delivered} is delivered, so its garments can no longer be changed.`),
+    change_garment_status: no(`Order ${delivered} is delivered, so its garments can no longer be changed.`),
     new_alteration: yes,
   });
   assert.deepEqual(await actionsOf(cancelled), {
@@ -354,6 +358,7 @@ test('only allowed actions are offered, each refusal says why, and they match wh
     cancel: locked(cancelled, 'cancelled'),
     deliver: locked(cancelled, 'cancelled'),
     assign_workers: no(`Order ${cancelled} is cancelled, so its garments can no longer be changed.`),
+    change_garment_status: no(`Order ${cancelled} is cancelled, so its garments can no longer be changed.`),
     new_alteration: no(`Only delivered orders can be altered. Order ${cancelled} was cancelled.`),
   });
 
@@ -370,6 +375,10 @@ test('only allowed actions are offered, each refusal says why, and they match wh
       edit: ['UPDATE orders SET total_price = total_price + 1 WHERE order_id = $1', [orderId]],
       assign_workers: [
         'UPDATE garment SET worker_id = worker_id WHERE fabric_id IN (SELECT fabric_id FROM fabric WHERE order_id = $1)',
+        [orderId],
+      ],
+      change_garment_status: [
+        'UPDATE garment SET status = status WHERE fabric_id IN (SELECT fabric_id FROM fabric WHERE order_id = $1)',
         [orderId],
       ],
       new_alteration: [
