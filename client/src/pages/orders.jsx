@@ -415,10 +415,12 @@ export function OrderPage() {
       />
       <OrderFabrics fabrics={data.fabrics} garments={data.garments} />
       <OrderGarments
+        order={data}
         garments={data.garments}
         orderStatus={data.status}
         canAssign={Boolean(data.actions?.assign_workers?.allowed)}
         canChangeStatus={Boolean(data.actions?.change_garment_status?.allowed)}
+        canRemove={Boolean(data.actions?.remove_garments?.allowed)}
         onChanged={(message) => {
           setNotice(message);
           reload();
@@ -787,9 +789,18 @@ function OrderFabrics({ fabrics, garments }) {
 }
 
 // Each garment of the order. While the order is open (the API's actions),
-// each garment can be given to a worker, or to another one (US-7.1), and
-// once it has a worker its status can be changed (US-7.2).
-function OrderGarments({ garments, orderStatus, canAssign = false, canChangeStatus = false, onChanged }) {
+// each garment can be given to a worker, or to another one (US-7.1), once
+// it has a worker its status can be changed (US-7.2), and until work on it
+// starts it can be removed (US-7.3).
+function OrderGarments({
+  order,
+  garments,
+  orderStatus,
+  canAssign = false,
+  canChangeStatus = false,
+  canRemove = false,
+  onChanged,
+}) {
   return (
     <OrderSection id="order-garments" title={`Garments (${garments.length})`}>
       <ul className="results" aria-labelledby="order-garments">
@@ -801,6 +812,9 @@ function OrderGarments({ garments, orderStatus, canAssign = false, canChangeStat
             orderStatus={orderStatus}
             canAssign={canAssign}
             canChangeStatus={canChangeStatus}
+            canRemove={canRemove}
+            order={order}
+            sharesFabric={garments.some((other) => other !== garment && other.fabric_id === garment.fabric_id)}
             onChanged={onChanged}
           />
         ))}
@@ -809,8 +823,12 @@ function OrderGarments({ garments, orderStatus, canAssign = false, canChangeStat
   );
 }
 
-function OrderGarment({ garment, number, orderStatus, canAssign, canChangeStatus, onChanged }) {
+function OrderGarment({ garment, number, orderStatus, canAssign, canChangeStatus, canRemove, order, sharesFabric, onChanged }) {
   const [changing, setChanging] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  // Only a garment whose work hasn't started can be removed. When it can't
+  // be (it's the order's last garment), asking says why instead.
+  const removeOffered = canRemove && garment.status === 'not_started';
   // Work can't start without a worker, so until it has one there is
   // nothing to change the status to.
   const statusOffered = canChangeStatus && Boolean(garment.worker_id);
@@ -826,7 +844,26 @@ function OrderGarment({ garment, number, orderStatus, canAssign, canChangeStatus
             Change status
           </button>
         )}
+        {removeOffered && !removing && (
+          <button
+            type="button"
+            className="button button-small button-secondary button-danger-outline"
+            onClick={() => setRemoving(true)}
+          >
+            Remove
+          </button>
+        )}
       </div>
+      {removeOffered && removing && (
+        <RemoveGarment
+          garment={garment}
+          number={number}
+          order={order}
+          sharesFabric={sharesFabric}
+          onClose={() => setRemoving(false)}
+          onRemoved={onChanged}
+        />
+      )}
       {statusOffered && changing && (
         <StatusChoice
           garment={garment}
@@ -875,6 +912,72 @@ function OrderGarment({ garment, number, orderStatus, canAssign, canChangeStatus
         )}
       </dl>
     </li>
+  );
+}
+
+// Removes a garment whose work hasn't started (US-7.3), after asking
+// first. Its options go with it, and its fabric too if no other garment is
+// made from it. The price is kept, and can be changed with Edit date and
+// price. The order's last garment can't be removed: the API's reason says
+// to cancel the order instead, shown here before anything is sent.
+function RemoveGarment({ garment, number, order, sharesFabric, onClose, onRemoved }) {
+  const [error, setError] = useState(null);
+  // While removing, both buttons are disabled, so a second click sends nothing.
+  const [saving, setSaving] = useState(false);
+  const questionId = `remove-question-${garment.garment_id}`;
+  const refusal = garment.remove && !garment.remove.allowed ? garment.remove.reason : null;
+
+  if (refusal) {
+    return (
+      <div className="confirm confirm-remove" role="group" aria-labelledby={questionId}>
+        <p id={questionId}>{refusal}</p>
+        <div className="form-actions">
+          <button type="button" className="button button-secondary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  async function confirm() {
+    setSaving(true);
+    setError(null);
+    try {
+      const removed = await api(`/garments/${garment.garment_id}`, { method: 'DELETE' });
+      const left = removed.number_of_garments;
+      let message = `Garment ${number} (${garment.type_name}) removed. Order ${removed.order_id} now has ${left} garment${
+        left === 1 ? '' : 's'
+      }.`;
+      if (removed.order_status !== order.status) {
+        message += ` It is now ${ORDER_STATUS[removed.order_status]}.`;
+      }
+      onRemoved(message);
+    } catch (failure) {
+      setError(failure);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="confirm confirm-remove" role="group" aria-labelledby={questionId}>
+      <p id={questionId}>
+        <strong>
+          Remove garment {number} ({garment.type_name})?
+        </strong>{' '}
+        {sharesFabric ? '' : `Its fabric (${garment.fabric_type}, ${garment.color}) goes with it. `}
+        The price stays {formatMoney(order.total_price)}; change it with Edit date and price if needed.
+      </p>
+      <div className="form-actions">
+        <button type="button" className="button button-danger" disabled={saving} onClick={confirm}>
+          {saving ? 'Removing…' : 'Yes, remove garment'}
+        </button>
+        <button type="button" className="button button-secondary" disabled={saving} onClick={onClose}>
+          Keep garment
+        </button>
+      </div>
+      {error && <ErrorMessage error={error} />}
+    </div>
   );
 }
 

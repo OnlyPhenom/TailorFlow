@@ -1111,6 +1111,10 @@ main {
   background: var(--accent-soft);
 }
 
+.confirm-remove {
+  margin: 0.6rem 0 0;
+}
+
 .confirm p {
   margin: 0 0 0.75rem;
 }
