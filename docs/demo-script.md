@@ -18,7 +18,7 @@ Target length: **2:50**. Each scene lists its time, what to do on screen, and wh
 3. **Open pgAdmin's Query Tool** on the `tailorflow` database, in a second window, with this line typed in and not yet run:
 
    ```sql
-   UPDATE orders SET total_price = 1 WHERE order_id = 12;
+   UPDATE orders SET total_price = 1 WHERE order_id = 1;
    ```
 
 4. **Screen:** browser at full screen, zoom 110–125% so the text is readable, bookmarks bar hidden, other tabs closed, notifications off. Record at 1080p.
@@ -97,7 +97,7 @@ Click **Book order**. The profile says "Order 12 booked."
 
 ### 9. The database has the last word (2:36–2:48)
 
-**Screen:** Switch to pgAdmin and run the prepared line. The error reads "Order 12 is delivered, so it can no longer be changed."
+**Screen:** Switch to pgAdmin and run the prepared line. The error reads "Order 1 is delivered, so it can no longer be changed." (Order 1 is one of the sample orders that was delivered weeks ago.)
 
 **Say:** "These rules aren't only in the screens. Even a direct SQL update is refused by the trigger, so the data stays correct whatever changes it."
 
