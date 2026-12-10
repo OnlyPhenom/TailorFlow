@@ -1,7 +1,6 @@
 -- =====================================================================
 --  TailorFlow: Tailor Management System
 --  CS 341 Database Systems, Fall 2026
---  Ibrahim Siddiqui (31552), Ahmad Mustafa Khan (30496)
 --
 --  Creates every table, constraint, index, view, trigger and stored
 --  procedure, then loads sample data. Safe to run again: it drops the

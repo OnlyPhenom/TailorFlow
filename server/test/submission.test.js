@@ -72,3 +72,14 @@ test('index.html loads a script that is in the ZIP', async () => {
   const [, src] = html.match(/<script[^>]*src="\/([^"]+)"/);
   assert.ok(inZip.has(`client/${src}`), `client/${src} is missing from the ZIP`);
 });
+
+test('no committed file has a name followed by an ERP, because the repo is public', async () => {
+  const found = [];
+  for (const file of tracked.filter((f) => !/package-lock\.json$/.test(f))) {
+    const text = await readFile(join(root, file), 'utf8').catch(() => '');
+    for (const line of text.split(/\r?\n/)) {
+      if (/[A-Z][a-z]+ \(\d{5}\)/.test(line)) found.push(`${file}: ${line.trim().slice(0, 60)}`);
+    }
+  }
+  assert.deepEqual(found, []);
+});

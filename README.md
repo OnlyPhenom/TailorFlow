@@ -4,8 +4,6 @@ Tailor Management System for the CS 341 Database Systems course project (Fall 20
 
 TailorFlow is a web app for a tailor shop. It keeps customers and their measurements for each garment type. It also records orders, with the fabrics received, the garments to make and the design options chosen for each one, assigns garments to workers, and tracks every order from booking to delivery. The shop's business rules are enforced in PostgreSQL itself, using constraints, triggers and stored procedures, so they hold no matter which screen or script changes the data.
 
-Team: Ibrahim Siddiqui (31552), Ahmad Mustafa Khan (30496)
-
 ## Stack
 
 | Layer    | Technology                                            |
