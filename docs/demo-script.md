@@ -79,7 +79,7 @@ Click **Book order**. The profile says "Order 12 booked."
 
 ### 7. The workshop: triggers at work (1:44–2:24) · Update
 
-**Screen:** Click **Order 12**.
+**Screen:** Click **Orders**, type `12` in the search box, press Enter, and click **Order 12**.
 
 1. Click **Remove** on the only garment. The message says "An order needs at least one garment. Cancel order 12 instead." Click **Close**.
 2. Click **Assign worker**. Open the list and point out that Nadeem isn't in it. Choose **Imran (Cutter)** and click **Save**.
@@ -126,13 +126,13 @@ Click **Book order**. The profile says "Order 12 booked."
 
 Use these only if the main take finishes under 2:40, or record them as a second short clip. Each takes 8–15 seconds; reset the data first if you record them on their own.
 
-- **New alteration.** On delivered Order 12, click **+ New alteration**: an alteration can only be made of a delivered order of the same customer.
+- **New alteration.** Click **Orders**, set the status filter to **All orders**, search for `12`, open Order 12 (now delivered) and click **+ New alteration**: an alteration can only be made of a delivered order of the same customer.
 - **Family member.** On the duplicate-phone message in scene 4, click **add them as a family member of Saad Mirza**: family members share the main account's phone.
 - **Phone layout.** Narrow the browser to phone width (or use the browser's device view): the menu moves to the bottom and every screen still works.
 - **Connection banner.** Stop the API (Ctrl+C in its terminal) and click a menu item: the "No connection" banner appears. Start it again and press **Try again**.
 - **Cancel rules.** Open Order 10 (booked) and point at **Cancel order**; open Order 4 (cutting) and show that it isn't offered, because an order can only be cancelled before cutting starts.
 - **Garment types.** Open **Garment types → Kurta** to show its measurements and design options, which the tailor can edit.
-- **Measurement history.** On Hamza Ali's profile, click a value in the Kurta box, such as Chest, to show its history.
+- **Measurement history.** Open Bilal Ahmed's profile and click **Chest** in the Shalwar Kameez box: both of his chest measurements are listed, newest first.
 - **Workers.** Open **Workers** and filter by role or availability; open a worker to see the garments they are working on now.
 
 ## After recording

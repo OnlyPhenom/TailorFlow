@@ -14,6 +14,17 @@ Every spoken line of the demo video, for recording the voice-over on its own. Th
 
 **Extras (E01–E08):** about 1:20 of speech in all. Adding them all would take the video past 3 minutes, so they become a second, optional clip ("extended demo"). If the main video comes out short, one or two of them can go into it, just before L16.
 
+## The scene 9 clip (pgAdmin)
+
+The screen recorder only films the web app, so scene 9 is a short clip of its own:
+
+1. Reset the sample data and run the main recording first, so Order 12 exists and is delivered. Or, on a fresh copy of the data, book and deliver an Order 12 by hand as in scenes 4 to 7.
+2. Open pgAdmin's Query Tool on `tailorflow`, with `UPDATE orders SET total_price = 1 WHERE order_id = 12;` typed in.
+3. Start a screen recording of the pgAdmin window (Snipping Tool: **Win+Shift+R**, then drag over the window).
+4. Wait a second, run the line (F5), and let the error "Order 12 is delivered, so it can no longer be changed." stay on screen for about 8 seconds. Stop the recording.
+
+About 12 seconds is enough. Its own sound isn't used: L15 is laid over it.
+
 ## Main video
 
 | ID | Scene | Line | About |
