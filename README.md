@@ -4,8 +4,6 @@ Tailor Management System for the CS 341 Database Systems course project (Fall 20
 
 TailorFlow is a web app for a tailor shop. It keeps customers and their measurements for each garment type. It also records orders, with the fabrics received, the garments to make and the design options chosen for each one, assigns garments to workers, and tracks every order from booking to delivery. The shop's business rules are enforced in PostgreSQL itself, using constraints, triggers and stored procedures, so they hold no matter which screen or script changes the data.
 
-Team: Ibrahim Siddiqui (31552), Ahmad Mustafa Khan (30496)
-
 ## Stack
 
 | Layer    | Technology                                            |
@@ -32,6 +30,8 @@ docs/
   sql-queries.md     Every SQL query the app runs, with its purpose and CRUD type
 scripts/
   check-database.sh  Builds the database and fails if any rule check fails (used by CI)
+  make-submission.mjs  Builds TailorFlow.zip, the code ZIP we submit
+HOW-TO-RUN.md        The run guide that goes in the submitted ZIP
 .github/
   pull_request_template.md  The checklist every pull request fills in
   workflows/ci.yml   Automated checks that run on every pull request
@@ -163,6 +163,16 @@ PSQL="/c/Program Files/PostgreSQL/18/bin/psql.exe" PGHOST=localhost PGUSER=postg
 ```
 
 The last line should say `76 of 76 checks passed`.
+
+## Submission ZIP
+
+The code we submit is one ZIP with only what is needed to run the app: `database/tailorflow.sql`, the `server` and `client` source and package files, `server/.env.example`, and [`HOW-TO-RUN.md`](HOW-TO-RUN.md). Tests, docs, CI files and this README stay out. To build it from the last commit, run this in the project folder:
+
+```powershell
+node scripts/make-submission.mjs
+```
+
+It writes `TailorFlow.zip`, which Git ignores. `server/test/submission.test.js` checks the file list, and fails if a file the app imports would be left out.
 
 ## How we work
 
